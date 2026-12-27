@@ -1115,6 +1115,13 @@ export default function AdminOperationsPage() {
               </div>
             </div>
 
+            {snapshots.length === 0 && ['active', 'closing'].includes(selected.status) && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                No investor capital was captured in the start snapshot for this operation. Add investors and approve a deposit
+                in <strong>{selected.asset_code}</strong> capital first, then start a new operation so profit can be allocated at closing.
+              </div>
+            )}
+
             {editable && !isBank && !isJewelry && (
               <div className="rounded-lg border border-slate-700 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1252,7 +1259,7 @@ export default function AdminOperationsPage() {
               </div>
             )}
 
-            {editable && ['active', 'closing'].includes(selected.status) && (isBank || entrySaved) && (
+            {editable && ['active', 'closing'].includes(selected.status) && (
               <div className="rounded-lg border border-[#c5a45e]/30 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1270,12 +1277,18 @@ export default function AdminOperationsPage() {
                     <p>Remaining: {isBank ? `${remainingLots} lots` : `${remainingKg} kg / ${remainingLots} lots`}</p>
                   </div>
                 </div>
-                {!isBank && (
+                {!isBank && entrySaved && (
                   <div className="mt-3 rounded-lg bg-[#071426] p-3 text-xs text-slate-300">
                     <span className="text-[#d4b46a]">Saved entry:</span>{' '}
                     {isPremium ? 'local sell' : 'local buy'} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} USD/kg,
                     {' '}{isPremium ? 'broker buy' : 'broker sell'} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} USD/oz,
                     {' '}{baseKg} kg / {baseLots} lots ({r2(baseLots * ozPerLot(selected.asset_code))} oz)
+                  </div>
+                )}
+                {!isBank && !entrySaved && (
+                  <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    Step 1 entry data is not saved yet. Click <strong>Save entry data</strong> in Step 1 above to unlock recording closings.
+                    The live calculation below previews results using the entry values currently typed in Step 1.
                   </div>
                 )}
                 {isBank ? (
@@ -1343,11 +1356,11 @@ export default function AdminOperationsPage() {
                     <input className={field} placeholder="e.g. first 1 kg exit" value={tranche.note} onChange={(e) => setTranche({ ...tranche, note: e.target.value })} />
                   </div>
                   <div className="flex flex-wrap gap-2 sm:col-span-3">
-                    <button className={btn} disabled={busy || remainingKg <= 0}>Record partial closing #{partials.length + 1} &amp; export PDF</button>
+                    <button className={btn} disabled={busy || !entrySaved || remainingKg <= 0}>Record partial closing #{partials.length + 1} &amp; export PDF</button>
                     <button
                       type="button"
                       className={secondaryBtn}
-                      disabled={busy || remainingKg <= 0}
+                      disabled={busy || !entrySaved || remainingKg <= 0}
                       onClick={() => recordPartial(undefined, true)}
                     >
                       Close entire remaining position &amp; export PDF
