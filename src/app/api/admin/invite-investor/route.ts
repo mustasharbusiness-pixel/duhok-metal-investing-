@@ -1,0 +1,102 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+export async function POST(request: Request) {
+  try {
+    const authorization = request.headers.get('Authorization')
+    if (!authorization?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const token = authorization.slice('Bearer '.length).trim()
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+    if (!supabaseUrl || !anonKey || !serviceKey) {
+      return NextResponse.json(
+        { error: 'Server configuration is incomplete.' },
+        { status: 500 }
+      )
+    }
+
+    const authClient = createClient(supabaseUrl, anonKey)
+    const adminClient = createClient(supabaseUrl, serviceKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    })
+
+    const { data: { user }, error: authError } =
+      await authClient.auth.getUser(token)
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Invalid session.' }, { status: 401 })
+    }
+
+    // Check role through the caller's JWT (RLS); service_role intentionally has
+    // no table grants on the production project and is used only for Auth Admin.
+    const { data: profile, error: profileError } =
+      await authClient
+        .from('profiles')
+        .select('role, is_active')
+        .eq('id', user.id)
+        .single()
+
+    if (
+      profileError ||
+      profile?.role !== 'admin' ||
+      profile?.is_active !== true
+    ) {
+      return NextResponse.json(
+        { error: 'Admin access required.' },
+        { status: 403 }
+      )
+    }
+
+    let body: { full_name?: unknown; email?: unknown }
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
+    }
+
+    const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : ''
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+    if (!fullName || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { error: 'Enter a valid name and email address.' },
+        { status: 400 }
+      )
+    }
+
+    const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email, {
+      data: {
+        full_name: fullName,
+      },
+      redirectTo: new URL('/auth/confirm', request.url).toString(),
+    })
+
+    if (error || !data.user) {
+      console.error('INVESTOR INVITATION ERROR:', error)
+      return NextResponse.json(
+        { error: error?.message || 'Could not send invitation.' },
+        { status: 400 }
+      )
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: 'Investor invitation sent.',
+      user_id: data.user.id,
+    })
+  } catch (err: unknown) {
+    console.error('INVESTOR INVITATION ERROR:', err)
+    return NextResponse.json(
+      { error: 'Unexpected server error.' },
+      { status: 500 }
+    )
+  }
+}
