@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { day, show, toCsv, type WithdrawalRequest } from '@/lib/dmex'
+import { day, show, type WithdrawalRequest } from '@/lib/dmex'
+import { downloadPdf } from '@/lib/pdf'
 import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type Row = WithdrawalRequest & { investor_name?: string | null; investor_email?: string | null }
@@ -90,27 +91,57 @@ export default function AdminWithdrawalsPage() {
     await loadRows()
   }
 
-  function exportCsv() {
-    const csv = toCsv([
-      ['Date', 'Investor', 'Type', 'Asset', 'Amount', 'Status', 'Investor note', 'Admin note', 'Payment reference'],
-      ...rows.map((r) => [
-        day(r.created_at),
-        r.investor_name || r.investor_email || r.investor_id,
-        r.withdrawal_type,
-        r.asset_code,
-        Number(r.amount),
-        r.status,
-        r.note || '',
-        r.admin_note || '',
-        r.payment_reference || '',
-      ]),
-    ])
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `dmex-withdrawals-${day(new Date())}.csv`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  function withdrawalPdf(w: Row) {
+    void downloadPdf({
+      filename: `dmex-withdrawal-${w.id.slice(0, 8)}.pdf`,
+      title: 'Withdrawal Request Receipt',
+      subtitle: 'DMEX - Investor withdrawal',
+      meta: [
+        ['Request ID', w.id],
+        ['Date', new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        ['Status', w.status],
+      ],
+      sections: [
+        {
+          title: 'Withdrawal details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Investor', w.investor_name || w.investor_email || w.investor_id],
+            ['Type', w.withdrawal_type],
+            ['Asset', w.asset_code],
+            ['Amount', `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
+            ['Investor note', w.note || '-'],
+            ['Admin note', w.admin_note || '-'],
+            ['Payment reference', w.payment_reference || '-'],
+            ['Processed at', w.processed_at ? new Date(w.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            ['Paid at', w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+          ],
+        },
+      ],
+    })
+  }
+
+  function exportPdf() {
+    void downloadPdf({
+      filename: `dmex-withdrawals-${day(new Date())}.pdf`,
+      title: 'Withdrawal Requests Report',
+      subtitle: `DMEX - ${visible.length} request(s)`,
+      sections: [
+        {
+          columns: ['Date', 'Investor', 'Type', 'Asset', 'Amount', 'Status', 'Note', 'Payment ref'],
+          rows: visible.map((r) => [
+            day(r.created_at),
+            r.investor_name || r.investor_email || r.investor_id,
+            r.withdrawal_type,
+            r.asset_code,
+            show(Number(r.amount), r.asset_code),
+            r.status,
+            r.note || r.admin_note || '',
+            r.payment_reference || '',
+          ]),
+        },
+      ],
+    })
   }
 
   const visible = filter === 'all' ? rows : rows.filter((r) => r.status === filter)
@@ -135,10 +166,10 @@ export default function AdminWithdrawalsPage() {
           </p>
         </div>
         <button
-          onClick={exportCsv}
+          onClick={exportPdf}
           className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
         >
-          Export CSV
+          Export PDF
         </button>
       </div>
 
@@ -216,6 +247,12 @@ export default function AdminWithdrawalsPage() {
                       {['paid', 'rejected', 'cancelled'].includes(w.status) && (
                         <span className="text-xs text-slate-500">Final</span>
                       )}
+                      <button
+                        onClick={() => withdrawalPdf(w)}
+                        className="rounded border border-[#c5a45e]/40 px-3 py-1.5 text-xs text-[#d4b46a]"
+                      >
+                        PDF
+                      </button>
                     </div>
                   </td>
                 </tr>

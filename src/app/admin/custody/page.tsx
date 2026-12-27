@@ -3,7 +3,8 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { ASSETS, day, show, toCsv, usd, type LedgerEntry } from '@/lib/dmex'
+import { ASSETS, day, show, usd, type LedgerEntry } from '@/lib/dmex'
+import { downloadPdf } from '@/lib/pdf'
 import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type FundEntry = {
@@ -91,20 +92,56 @@ export default function AdminCustodyPage() {
     }
   }
 
-  function exportCsv() {
-    const csv = toCsv([
-      ['Date', 'Asset', 'Movement', 'Direction', 'Amount', 'Description', 'Reference'],
-      ...fund.map((f) => [
-        day(f.created_at), f.asset_code, f.movement_type, f.direction,
-        (f.direction === 'increase' ? 1 : -1) * Number(f.amount), f.description || '', f.reference || '',
-      ]),
-    ])
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `dmex-fund-custody-${day(new Date())}.csv`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  function movementPdf(f: FundEntry) {
+    void downloadPdf({
+      filename: `dmex-custody-${f.id.slice(0, 8)}.pdf`,
+      title: 'Fund Custody Movement Receipt',
+      subtitle: 'DMEX - Vault and bank ledger',
+      meta: [['Movement ID', f.id], ['Date', new Date(f.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })]],
+      sections: [
+        {
+          title: 'Movement details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Asset', f.asset_code],
+            ['Movement type', f.movement_type],
+            ['Direction', f.direction],
+            ['Signed amount', `${f.direction === 'increase' ? '+' : '-'}${show(Number(f.amount), f.asset_code)} ${f.asset_code}`],
+            ['Description', f.description || '-'],
+            ['Reference', f.reference || '-'],
+            ['Recorded by', f.profiles?.[0]?.full_name || '-'],
+          ],
+        },
+      ],
+    })
+  }
+
+  function exportPdf() {
+    void downloadPdf({
+      filename: `dmex-fund-custody-${day(new Date())}.pdf`,
+      title: 'Fund Custody Ledger',
+      subtitle: 'DMEX - Reconciliation and movements',
+      sections: [
+        {
+          title: 'Reconciliation matrix',
+          columns: ['Asset', 'Fund custody', 'Investor ownership', 'Difference'],
+          rows: ASSETS.map((a) => {
+            const c = custody(a.code)
+            const o = ownership(a.code)
+            return [a.name + ' (' + a.code + ')', `${show(c, a.code)} ${a.unit}`, `${show(o, a.code)} ${a.unit}`, `${show(Number((c - o).toFixed(8)), a.code)} ${a.unit}`]
+          }),
+        },
+        {
+          title: 'Movements',
+          columns: ['Date', 'Asset', 'Movement', 'Direction', 'Amount', 'Description', 'Reference'],
+          rows: fund.map((f) => [
+            day(f.created_at), f.asset_code, f.movement_type, f.direction,
+            `${f.direction === 'increase' ? '+' : '-'}${show(Number(f.amount), f.asset_code)}`,
+            f.description || '', f.reference || '',
+          ]),
+        },
+      ],
+    })
   }
 
   const custody = (code: string) => Number(
@@ -139,8 +176,8 @@ export default function AdminCustodyPage() {
           <h1 className="text-3xl font-bold text-[#d4b46a]">Fund custodian ledger</h1>
           <p className="mt-2 text-slate-400">Vault and bank reality, reconciled against investor ownership.</p>
         </div>
-        <button onClick={exportCsv} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
-          Export CSV
+        <button onClick={exportPdf} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
+          Export PDF
         </button>
       </div>
       {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
@@ -201,7 +238,7 @@ export default function AdminCustodyPage() {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[800px] text-left text-sm">
               <thead className="text-slate-400">
-                <tr><th className="p-2">Date</th><th className="p-2">Asset</th><th className="p-2">Movement</th><th className="p-2">Amount</th><th className="p-2">Description</th><th className="p-2">Reference</th></tr>
+                <tr><th className="p-2">Date</th><th className="p-2">Asset</th><th className="p-2">Movement</th><th className="p-2">Amount</th><th className="p-2">Description</th><th className="p-2">Reference</th><th className="p-2">PDF</th></tr>
               </thead>
               <tbody>
                 {fund.slice(0, 100).map((f) => (
@@ -214,6 +251,9 @@ export default function AdminCustodyPage() {
                     </td>
                     <td className="p-2 text-slate-400">{f.description || '-'}</td>
                     <td className="p-2 text-slate-400">{f.reference || '-'}</td>
+                    <td className="p-2">
+                      <button onClick={() => movementPdf(f)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">PDF</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

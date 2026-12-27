@@ -26,14 +26,6 @@ export const usd = (value: number) =>
 export const day = (value: string | Date) =>
   new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' })
 
-export const csvCell = (value: unknown) => {
-  let text = String(value ?? '')
-  if (typeof value !== 'number' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
-  return `"${text.replace(/"/g, '""')}"`
-}
-
-export const toCsv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(',')).join('\n')
-
 export type LedgerEntry = {
   id: string
   investor_id: string

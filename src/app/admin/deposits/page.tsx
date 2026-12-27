@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { day, show } from '@/lib/dmex'
+import { downloadPdf } from '@/lib/pdf'
 
 type Deposit = {
   id: string
@@ -115,6 +117,55 @@ export default function AdminDepositsPage() {
     setBusy(false)
   }
 
+  function depositPdf(d: Deposit) {
+    void downloadPdf({
+      filename: `dmex-deposit-${d.id.slice(0, 8)}.pdf`,
+      title: 'Deposit Request Receipt',
+      subtitle: 'DMEX - Investor capital deposit',
+      meta: [
+        ['Request ID', d.id],
+        ['Date', new Date(d.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        ['Status', d.status],
+      ],
+      sections: [
+        {
+          title: 'Deposit details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Investor', d.profiles?.[0]?.full_name || d.investor_id],
+            ['Asset', d.asset_code],
+            ['Amount', `${show(Number(d.amount), d.asset_code)} ${d.asset_code}`],
+            ['Reference', d.reference],
+            ['Admin note', d.admin_note || '-'],
+            ['Processed at', d.processed_at ? new Date(d.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+          ],
+        },
+      ],
+    })
+  }
+
+  function exportPdf() {
+    void downloadPdf({
+      filename: `dmex-deposits-${day(new Date())}.pdf`,
+      title: 'Deposit Requests Report',
+      subtitle: `DMEX - ${visible.length} request(s)`,
+      sections: [
+        {
+          columns: ['Date', 'Investor', 'Asset', 'Amount', 'Reference', 'Status', 'Admin note'],
+          rows: visible.map((d) => [
+            day(d.created_at),
+            d.profiles?.[0]?.full_name || d.investor_id,
+            d.asset_code,
+            show(Number(d.amount), d.asset_code),
+            d.reference,
+            d.status,
+            d.admin_note || '',
+          ]),
+        },
+      ],
+    })
+  }
+
   const visible = filter === 'all' ? deposits : deposits.filter((d) => d.status === filter)
 
   if (loading) {
@@ -131,10 +182,18 @@ export default function AdminDepositsPage() {
         &lt;- Back to Dashboard
       </button>
 
-      <h1 className="text-3xl font-bold text-[#d4b46a]">Deposit Requests</h1>
-      <p className="mt-2 text-slate-400">
-        Review and approve investor deposit requests.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-[#d4b46a]">Deposit Requests</h1>
+          <p className="mt-2 text-slate-400">Review and approve investor deposit requests.</p>
+        </div>
+        <button
+          onClick={exportPdf}
+          className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
+        >
+          Export PDF
+        </button>
+      </div>
 
       {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
       {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
@@ -203,6 +262,12 @@ export default function AdminDepositsPage() {
                       </div>
                     )}
                     {d.status !== 'pending' && <span className="text-slate-400">{d.processed_at ? new Date(d.processed_at).toLocaleDateString() : '-'}</span>}
+                    <button
+                      onClick={() => depositPdf(d)}
+                      className="mt-2 block rounded border border-[#c5a45e]/40 px-3 py-1 text-xs text-[#d4b46a]"
+                    >
+                      PDF
+                    </button>
                   </td>
                 </tr>
               ))}

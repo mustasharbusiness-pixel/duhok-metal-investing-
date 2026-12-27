@@ -85,6 +85,7 @@ create table if not exists public.operations (
   settlement_notes text,
   trade_legs jsonb,
   jewelry_details jsonb,
+  bank_hedging_details jsonb,
   created_by uuid references public.profiles(id),
   started_at timestamptz,
   closed_at timestamptz,
@@ -92,6 +93,9 @@ create table if not exists public.operations (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Idempotent upgrade for databases created before bank_hedging_details existed.
+alter table public.operations add column if not exists bank_hedging_details jsonb;
 
 create table if not exists public.operation_expenses (
   id uuid primary key default gen_random_uuid(),
@@ -1261,12 +1265,14 @@ begin
     raise exception 'Profit allocations already exist for this operation.';
   end if;
 
-  -- Gross result: explicit override, else partial tranches, else jewelry, else trade legs.
+  -- Gross result: explicit override, else partial tranches, else bank hedging, else jewelry, else trade legs.
   v_gross := p_gross_result_usd;
   if v_gross is null then
     if exists (select 1 from public.operation_partial_closings where operation_id = v_op.id) then
       select round(sum(net_after_commissions_usd), 2) into v_gross
         from public.operation_partial_closings where operation_id = v_op.id;
+    elsif v_op.bank_hedging_details ? 'netProfitUsd' then
+      v_gross := round((v_op.bank_hedging_details ->> 'netProfitUsd')::numeric, 2);
     elsif v_op.jewelry_details ? 'netJewelryResultUsd' then
       v_gross := round((v_op.jewelry_details ->> 'netJewelryResultUsd')::numeric, 2);
     elsif v_op.trade_legs ? 'netAfterCommissionsUsd' then
@@ -1692,6 +1698,89 @@ begin
 end;
 $$;
 
+create or replace function public.save_operation_bank_hedging_details(
+  p_operation_id uuid,
+  p_details jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_op public.operations%rowtype;
+  v_free_broker text;
+  v_swap_broker text;
+  v_buy_sell numeric;
+  v_capital numeric;
+  v_lots numeric;
+  v_swap numeric;
+  v_commissions numeric;
+  v_net numeric;
+  v_result jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'Only an active administrator can save bank hedging details.';
+  end if;
+  if p_details is null or jsonb_typeof(p_details) <> 'object' then
+    raise exception 'Bank hedging details must be a JSON object.';
+  end if;
+
+  select * into v_op from public.operations where id = p_operation_id for update;
+  if not found then
+    raise exception 'Operation not found.';
+  end if;
+  if v_op.status = 'closed' then
+    raise exception 'Cannot modify bank hedging details of a closed operation.';
+  end if;
+
+  v_free_broker := nullif(btrim(p_details ->> 'freeSwapBroker'), '');
+  v_swap_broker := nullif(btrim(p_details ->> 'swapBroker'), '');
+  v_buy_sell := (p_details ->> 'buySellProfitUsd')::numeric;
+  v_capital := coalesce((p_details ->> 'capitalUsedUsd')::numeric, 0);
+  v_lots := coalesce((p_details ->> 'brokerLots')::numeric, 0);
+  -- Swap is global: the swap-paying broker applies it regardless of long or short position.
+  -- Positive = swap received (credit); negative = swap paid (charge).
+  v_swap := coalesce((p_details ->> 'swapUsd')::numeric, 0);
+  v_commissions := round(
+    coalesce((p_details ->> 'localCommissionUsd')::numeric, 0)
+    + coalesce((p_details ->> 'brokerCommissionUsd')::numeric, 0), 2
+  );
+
+  if v_buy_sell is null or v_capital < 0 or v_lots < 0 or v_commissions < 0 then
+    raise exception 'Invalid bank hedging profit, capital, lots or commissions.';
+  end if;
+
+  v_net := round(v_buy_sell + v_swap - v_commissions, 2);
+
+  v_result := p_details || jsonb_build_object(
+    'freeSwapBroker', v_free_broker,
+    'swapBroker', v_swap_broker,
+    'buySellProfitUsd', v_buy_sell,
+    'capitalUsedUsd', v_capital,
+    'brokerLots', v_lots,
+    'hedgeOunces', v_lots * 5000,
+    'swapUsd', v_swap,
+    'swapBasis', 'global_regardless_of_position',
+    'totalCommissionsUsd', v_commissions,
+    'netProfitUsd', v_net
+  );
+
+  update public.operations
+    set bank_hedging_details = v_result,
+        gross_result_usd = v_net,
+        net_result_usd = round(v_net - total_expenses_usd, 2)
+    where id = v_op.id;
+
+  perform public.write_audit_log(
+    'bank_hedging_details_saved', 'operations', v_op.id,
+    format('Bank hedging saved (buy/sell: %s, global swap: %s, commissions: %s, net: %s USD)',
+           v_buy_sell, v_swap, v_commissions, v_net)
+  );
+  return v_result;
+end;
+$$;
+
 create or replace function public.record_operation_partial_closing(
   p_operation_id uuid,
   p_legs jsonb,
@@ -1714,6 +1803,9 @@ declare
   v_hedge numeric;
   v_commissions numeric;
   v_net_after numeric;
+  v_buy_sell numeric;
+  v_swap numeric;
+  v_capital numeric;
   v_details jsonb;
   v_id uuid;
 begin
@@ -1736,6 +1828,61 @@ begin
     from public.operation_partial_closings where operation_id = v_op.id;
   if v_tranche > 20 then
     raise exception 'Maximum of 20 partial closing tranches reached.';
+  end if;
+
+  -- Bank hedging tranches use buy/sell profit + global swap, not kg/local prices.
+  if v_op.operation_type = 'bank_hedging' then
+    v_lots := coalesce((p_legs ->> 'closedBrokerLots')::numeric, 0);
+    v_capital := coalesce((p_legs ->> 'capitalUsedUsd')::numeric, 0);
+    v_buy_sell := (p_legs ->> 'buySellProfitUsd')::numeric;
+    v_swap := coalesce((p_legs ->> 'swapUsd')::numeric, 0);
+    v_commissions := round(
+      coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0)
+      + coalesce((p_legs ->> 'brokerCommissionUsd')::numeric, 0), 2
+    );
+    if v_buy_sell is null or v_lots < 0 or v_capital < 0 or v_commissions < 0 then
+      raise exception 'Bank hedging tranche requires buySellProfitUsd and non-negative lots, capital and commissions.';
+    end if;
+    if v_op.bank_hedging_details ? 'brokerLots' then
+      select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
+        from public.operation_partial_closings where operation_id = v_op.id;
+      if v_closed_lots + v_lots > (v_op.bank_hedging_details ->> 'brokerLots')::numeric + 1e-8 then
+        raise exception 'Cumulative closed broker lots exceed bank hedging lots.';
+      end if;
+    end if;
+    v_net_after := round(v_buy_sell + v_swap - v_commissions, 2);
+    v_details := p_legs || jsonb_build_object(
+      'buySellProfitUsd', v_buy_sell,
+      'capitalUsedUsd', v_capital,
+      'closedBrokerLots', v_lots,
+      'hedgeOunces', v_lots * 5000,
+      'swapUsd', v_swap,
+      'swapBasis', 'global_regardless_of_position',
+      'beforeCommissionsUsd', round(v_buy_sell + v_swap, 2),
+      'totalCommissionsUsd', v_commissions,
+      'netAfterCommissionsUsd', v_net_after
+    );
+    insert into public.operation_partial_closings (
+      operation_id, tranche_number, net_after_commissions_usd, note, details, created_by
+    )
+    values (v_op.id, v_tranche, v_net_after, p_note, v_details, auth.uid())
+    returning id into v_id;
+
+    update public.operations
+      set status = 'closing',
+          gross_result_usd = (select round(sum(net_after_commissions_usd), 2)
+                              from public.operation_partial_closings where operation_id = v_op.id),
+          net_result_usd = (select round(sum(net_after_commissions_usd), 2)
+                            from public.operation_partial_closings where operation_id = v_op.id)
+                           - total_expenses_usd
+      where id = v_op.id;
+
+    perform public.write_audit_log(
+      'partial_closing_recorded', 'operation_partial_closings', v_id,
+      format('Bank hedging tranche %s recorded (buy/sell: %s, global swap: %s, commissions: %s, net: %s USD)',
+             v_tranche, v_buy_sell, v_swap, v_commissions, v_net_after)
+    );
+    return v_id;
   end if;
 
   v_qty := (p_legs ->> 'closedQuantityKg')::numeric;
@@ -1884,6 +2031,9 @@ grant execute on function public.save_operation_trade_legs(uuid, jsonb) to authe
 
 revoke all on function public.save_operation_jewelry_details(uuid, jsonb) from public, anon;
 grant execute on function public.save_operation_jewelry_details(uuid, jsonb) to authenticated, service_role;
+
+revoke all on function public.save_operation_bank_hedging_details(uuid, jsonb) from public, anon;
+grant execute on function public.save_operation_bank_hedging_details(uuid, jsonb) to authenticated, service_role;
 
 revoke all on function public.record_operation_partial_closing(uuid, jsonb, text) from public, anon;
 grant execute on function public.record_operation_partial_closing(uuid, jsonb, text) to authenticated, service_role;

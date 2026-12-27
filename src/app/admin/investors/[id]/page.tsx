@@ -10,10 +10,11 @@ import {
   loadAllLedgerEntries,
   reservedBalance,
   show,
-  toCsv,
+  usd,
   type LedgerEntry,
   type WithdrawalRequest,
 } from '@/lib/dmex'
+import { downloadPdf } from '@/lib/pdf'
 import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type Investor = {
@@ -208,35 +209,97 @@ function InvestorProfileContent() {
 
   const [statementDate, setStatementDate] = useState('')
 
+  function ledgerEntryPdf(e: LedgerEntry) {
+    void downloadPdf({
+      filename: `dmex-transaction-${e.id.slice(0, 8)}.pdf`,
+      title: 'Transaction Receipt',
+      subtitle: 'DMEX - Investor ledger entry',
+      meta: [
+        ['Entry ID', e.id],
+        ['Date', new Date(e.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+      ],
+      sections: [
+        {
+          title: 'Transaction details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Investor', investor?.full_name || investor?.email || e.investor_id],
+            ['Entry type', e.entry_type.replaceAll('_', ' ')],
+            ['Balance category', e.balance_category],
+            ['Asset', e.asset_code],
+            ['Direction', e.direction],
+            ['Amount', `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.asset_code}`],
+            ['Reference', e.reference || '-'],
+            ['Operation ID', e.operation_id || '-'],
+            ['Description', e.description || '-'],
+          ],
+        },
+      ],
+    })
+  }
+
+  function withdrawalPdf(w: WithdrawalRequest) {
+    void downloadPdf({
+      filename: `dmex-withdrawal-${w.id.slice(0, 8)}.pdf`,
+      title: 'Withdrawal Request Receipt',
+      subtitle: 'DMEX - Investor withdrawal',
+      meta: [
+        ['Request ID', w.id],
+        ['Date', new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        ['Status', w.status],
+      ],
+      sections: [
+        {
+          title: 'Withdrawal details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Investor', investor?.full_name || investor?.email || w.investor_id],
+            ['Type', w.withdrawal_type],
+            ['Asset', w.asset_code],
+            ['Amount', `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
+            ['Investor note', w.note || '-'],
+            ['Admin note', w.admin_note || '-'],
+            ['Payment reference', w.payment_reference || '-'],
+            ['Paid at', w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+          ],
+        },
+      ],
+    })
+  }
+
   function exportStatement() {
     if (!investor) return
     const asOf = statementDate || day(new Date())
     const upTo = entries.filter((e) => day(e.created_at) <= asOf)
-    const rows = [
-      ['DMEX daily statement', asOf],
-      ['Investor', investor.full_name || investor.email || investor.id],
-      [],
-      ['Balance at end of day', 'Amount', 'Unit'],
-      ...ASSETS.map((a) => [a.name + ' capital', availableBalance(upTo, [], a.code, 'capital'), a.unit]),
-      ['Profit', availableBalance(upTo, [], 'USD', 'profit'), 'USD'],
-      [],
-      ['Transactions this day', 'Asset', 'Category', 'Signed amount', 'Note'],
-      ...upTo
-        .filter((e) => day(e.created_at) === asOf)
-        .map((e) => [
-          e.entry_type,
-          e.asset_code,
-          e.balance_category,
-          (e.direction === 'increase' ? 1 : -1) * Number(e.amount),
-          e.description || '',
-        ]),
-    ]
-    const url = URL.createObjectURL(new Blob(['\ufeff' + toCsv(rows)], { type: 'text/csv' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `dmex-statement-${investor.id.slice(0, 8)}-${asOf}.csv`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    void downloadPdf({
+      filename: `dmex-statement-${investor.id.slice(0, 8)}-${asOf}.pdf`,
+      title: 'Daily Account Statement',
+      subtitle: `DMEX - ${investor.full_name || investor.email || investor.id} - ${asOf}`,
+      meta: [['Statement date', asOf], ['Investor ID', investor.id]],
+      sections: [
+        {
+          title: 'Balance at end of day',
+          columns: ['Balance', 'Amount', 'Unit'],
+          rows: [
+            ...ASSETS.map((a) => [a.name + ' capital', show(availableBalance(upTo, [], a.code, 'capital'), a.code), a.unit]),
+            ['Profit', usd(availableBalance(upTo, [], 'USD', 'profit')), 'USD'],
+          ],
+        },
+        {
+          title: 'Transactions on this date',
+          columns: ['Entry type', 'Asset', 'Category', 'Signed amount', 'Note'],
+          rows: upTo
+            .filter((e) => day(e.created_at) === asOf)
+            .map((e) => [
+              e.entry_type,
+              e.asset_code,
+              e.balance_category,
+              `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)}`,
+              e.description || '',
+            ]),
+        },
+      ],
+    })
   }
 
   async function toggleActive() {
@@ -324,7 +387,7 @@ function InvestorProfileContent() {
               onClick={exportStatement}
               className="rounded-lg border border-[#c5a45e]/40 px-3 py-2 text-sm text-[#d4b46a]"
             >
-              Daily CSV
+              Daily PDF
             </button>
           </div>
         </div>
@@ -445,6 +508,7 @@ function InvestorProfileContent() {
                   <th className="p-2">Category</th>
                   <th className="p-2">Amount</th>
                   <th className="p-2">Note</th>
+                  <th className="p-2">PDF</th>
                 </tr>
               </thead>
               <tbody>
@@ -459,6 +523,14 @@ function InvestorProfileContent() {
                       {show(Number(e.amount), e.asset_code)}
                     </td>
                     <td className="p-2 text-slate-400">{e.description || '-'}</td>
+                    <td className="p-2">
+                      <button
+                        onClick={() => ledgerEntryPdf(e)}
+                        className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]"
+                      >
+                        PDF
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -479,8 +551,14 @@ function InvestorProfileContent() {
                   <span className="block capitalize">{w.withdrawal_type} - {w.status}</span>
                   <span className="text-slate-400">{day(w.created_at)}</span>
                 </span>
-                <span className="tabular-nums">
+                <span className="flex items-center gap-3 tabular-nums">
                   {show(Number(w.amount), w.asset_code)} {w.asset_code}
+                  <button
+                    onClick={() => withdrawalPdf(w)}
+                    className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]"
+                  >
+                    PDF
+                  </button>
                 </span>
               </li>
             ))}

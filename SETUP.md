@@ -19,7 +19,7 @@ The migration creates:
 - Tables: `profiles`, `assets`, `app_meta`, `invitations`, `operations`, `operation_expenses`, `operation_partial_closings`, `operation_balance_snapshots`, `profit_allocations`, `investor_asset_ledger`, `fund_asset_ledger`, `deposit_requests`, `withdrawal_requests`, `audit_logs`.
 - RLS on every table, `is_admin()` / `is_active_investor()` gates, and an `auth.users -> profiles` trigger that always creates **investor** profiles (client metadata can never grant admin).
 - Append-only triggers on ledgers, snapshots, expenses, partial closings and audit logs; monotonic status transitions on operations, deposits and withdrawals.
-- 19 admin/investor RPCs with explicit `SECURITY DEFINER` checks, row locking, and exact grants (no default `PUBLIC EXECUTE`).
+- 20 admin/investor RPCs with explicit `SECURITY DEFINER` checks, row locking, and exact grants (no default `PUBLIC EXECUTE`).
 - Seed assets: `XAU` (g), `XAG` (kg), `USD`, `IQD`.
 
 Verify in SQL Editor:
@@ -74,15 +74,18 @@ node node_modules/next/dist/bin/next dev
 ## 5. End-to-end flow to test
 
 1. **Investor deposit**: investor signs in -> `/investor/deposit` -> submits request -> admin `/admin/deposits` approves (credits `investor_asset_ledger` `deposit_credit`, capital).
-2. **Operation**: admin `/admin/operations` creates draft -> optionally saves trade legs / jewelry details / expenses -> **Start & snapshot** captures active investors' eligible capital of the operation asset -> records partial closings if needed -> **Close & calculate allocations** distributes net USD pro rata by eligible value -> **Post allocations** credits/debits each investor's USD `profit` ledger once.
-3. **Withdrawal**: investor `/investor` submits profit (USD) or capital (asset) withdrawal -> amount is reserved -> admin `/admin/withdrawals` approves -> **Confirm payment** with mandatory payment reference + checkbox -> investor ledger debited exactly once.
-4. **Custody & reconciliation**: admin `/admin/custody` records physical/bank custody independently and compares to investor ownership per asset. Approving deposits/withdrawals never auto-edits custody.
-5. **Audit**: `/admin/audit` shows the immutable log, filterable and exportable.
+2. **Operation**: admin `/admin/operations` creates draft -> optionally saves Premium/Discount trade legs, bank hedging details, jewelry details or expenses -> **Start & snapshot** captures active investors' eligible capital of the operation asset -> records up to 20 partial-closing tranches if needed -> **Close & calculate allocations** distributes net USD pro rata by eligible value -> **Post allocations** credits/debits each investor's USD `profit` ledger once.
+   - **Premium**: sell local physical + buy broker hedge; **Discount**: buy local physical + sell broker hedge; `0.01 lot = 50 oz`, `1 lot = 5,000 oz`.
+   - **Bank hedging**: free-swap broker + swap broker (global swap applied regardless of long/short); net profit = buy/sell profit + swap - commissions; capital used and lots are recorded.
+3. **PDF documents**: every transaction row (ledger entry, deposit, withdrawal, custody movement, audit event, operation, partial-closing tranche) has a **PDF** button, and each list has a PDF report export. All CSV export has been removed.
+4. **Withdrawal**: investor `/investor` submits profit (USD) or capital (asset) withdrawal -> amount is reserved -> admin `/admin/withdrawals` approves -> **Confirm payment** with mandatory payment reference + checkbox -> investor ledger debited exactly once.
+5. **Custody & reconciliation**: admin `/admin/custody` records physical/bank custody independently and compares to investor ownership per asset. Approving deposits/withdrawals never auto-edits custody.
+6. **Audit**: `/admin/audit` shows the immutable log, filterable and exportable as PDF.
 
 ## Security guarantees
 
 - Self-service `role` / `is_active` / `email` edits are blocked by both RLS and a `BEFORE UPDATE` trigger; only SQL or `service_role` promotes admins.
-- All 19 RPCs check `public.is_admin()` or `public.is_active_investor()`, re-verify affordability under `FOR UPDATE` row locks, and enforce status transitions.
+- All 20 RPCs check `public.is_admin()` or `public.is_active_investor()`, re-verify affordability under `FOR UPDATE` row locks, and enforce status transitions.
 - Profit posting is idempotent: `profit_posted` plus a single `calculated -> posted` allocation transition prevent double-crediting.
 - Withdrawals reserve pending/approved amounts; ledger debit happens only on `pay` with a payment reference.
 - `/api/admin/invite-investor` and `/api/ai/chat` authenticate the caller's JWT and verify active admin status before acting.

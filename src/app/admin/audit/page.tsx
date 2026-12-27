@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { day, toCsv } from '@/lib/dmex'
+import { downloadPdf } from '@/lib/pdf'
 import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type AuditRow = {
@@ -41,20 +41,49 @@ export default function AdminAuditPage() {
     }
   }, [authLoading, session])
 
-  function exportCsv() {
-    const csv = toCsv([
-      ['Date', 'Actor', 'Action', 'Entity', 'Entity ID', 'Summary', 'Reference'],
-      ...visible.map((r) => [
-        r.created_at, r.actor_name || r.actor_email || '', r.action, r.entity_type,
-        r.entity_id || '', r.summary || '', r.reference || '',
-      ]),
-    ])
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `dmex-audit-${day(new Date())}.csv`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  function entryPdf(r: AuditRow) {
+    void downloadPdf({
+      filename: `dmex-audit-${r.id.slice(0, 8)}.pdf`,
+      title: 'Audit Log Entry',
+      subtitle: 'DMEX - Immutable action record',
+      meta: [['Entry ID', r.id], ['Timestamp', r.created_at]],
+      sections: [
+        {
+          title: 'Event details',
+          columns: ['Field', 'Value'],
+          rows: [
+            ['Actor', r.actor_name || r.actor_email || '-'],
+            ['Actor email', r.actor_email || '-'],
+            ['Action', r.action],
+            ['Entity type', r.entity_type],
+            ['Entity ID', r.entity_id || '-'],
+            ['Summary', r.summary || '-'],
+            ['Reference', r.reference || '-'],
+          ],
+        },
+      ],
+    })
+  }
+
+  function exportPdf() {
+    void downloadPdf({
+      filename: `dmex-audit-${new Date().toISOString().slice(0, 10)}.pdf`,
+      title: 'Audit Log',
+      subtitle: `DMEX - ${visible.length} event(s)`,
+      sections: [
+        {
+          columns: ['Date', 'Actor', 'Action', 'Entity', 'Summary', 'Reference'],
+          rows: visible.map((r) => [
+            r.created_at,
+            r.actor_name || r.actor_email || '',
+            r.action,
+            r.entity_type,
+            r.summary || '',
+            r.reference || '',
+          ]),
+        },
+      ],
+    })
   }
 
   const q = query.trim().toLowerCase()
@@ -79,8 +108,8 @@ export default function AdminAuditPage() {
           <h1 className="text-3xl font-bold text-[#d4b46a]">Audit log</h1>
           <p className="mt-2 text-slate-400">Append-only record of financial actions (latest 500).</p>
         </div>
-        <button onClick={exportCsv} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
-          Export CSV
+        <button onClick={exportPdf} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
+          Export PDF
         </button>
       </div>
       <input
@@ -96,7 +125,7 @@ export default function AdminAuditPage() {
         ) : (
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="bg-[#10243b] text-[#d4b46a]">
-              <tr><th className="p-3">Date</th><th className="p-3">Actor</th><th className="p-3">Action</th><th className="p-3">Summary</th></tr>
+              <tr><th className="p-3">Date</th><th className="p-3">Actor</th><th className="p-3">Action</th><th className="p-3">Summary</th><th className="p-3">PDF</th></tr>
             </thead>
             <tbody>
               {visible.map((r) => (
@@ -105,6 +134,9 @@ export default function AdminAuditPage() {
                   <td className="p-3 text-slate-300">{r.actor_name || r.actor_email || '-'}</td>
                   <td className="p-3">{r.action}</td>
                   <td className="p-3 text-slate-400">{r.summary || '-'}</td>
+                  <td className="p-3">
+                    <button onClick={() => entryPdf(r)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">PDF</button>
+                  </td>
                 </tr>
               ))}
             </tbody>

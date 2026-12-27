@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { day, usd } from '@/lib/dmex'
+import { downloadPdf, type PdfSection } from '@/lib/pdf'
 import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type Asset = { code: string; name: string; unit: string; is_active: boolean }
@@ -27,6 +28,7 @@ type Operation = {
   closed_at: string | null
   trade_legs: Record<string, unknown> | null
   jewelry_details: Record<string, unknown> | null
+  bank_hedging_details: Record<string, unknown> | null
   created_at: string
 }
 type Expense = { id: string; description: string; amount: number; asset_code: string; usd_valuation: number }
@@ -89,6 +91,25 @@ type JewelryForm = {
   returnedScrapGrams: string
   transportationUsd: string
   commissionUsd: string
+}
+type BankHedgingForm = {
+  freeSwapBroker: string
+  swapBroker: string
+  buySellProfitUsd: string
+  capitalUsedUsd: string
+  brokerLots: string
+  swapUsd: string
+  localCommissionUsd: string
+  brokerCommissionUsd: string
+}
+type BankTrancheForm = {
+  closedBrokerLots: string
+  capitalUsedUsd: string
+  buySellProfitUsd: string
+  swapUsd: string
+  localCommissionUsd: string
+  brokerCommissionUsd: string
+  note: string
 }
 
 const panel = 'rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-5'
@@ -170,6 +191,25 @@ const emptyJewelry: JewelryForm = {
   transportationUsd: '0',
   commissionUsd: '0',
 }
+const emptyBank: BankHedgingForm = {
+  freeSwapBroker: '',
+  swapBroker: '',
+  buySellProfitUsd: '',
+  capitalUsedUsd: '0',
+  brokerLots: '0',
+  swapUsd: '0',
+  localCommissionUsd: '0',
+  brokerCommissionUsd: '0',
+}
+const emptyBankTranche: BankTrancheForm = {
+  closedBrokerLots: '0',
+  capitalUsedUsd: '0',
+  buySellProfitUsd: '',
+  swapUsd: '0',
+  localCommissionUsd: '0',
+  brokerCommissionUsd: '0',
+  note: '',
+}
 
 function legPayload(form: LegForm) {
   return {
@@ -236,6 +276,87 @@ function Breakdown({ calc, expenses }: { calc: ReturnType<typeof calcLeg>; expen
   )
 }
 
+function calcBank(args: {
+  buySellProfitUsd: number
+  capitalUsedUsd: number
+  brokerLots: number
+  swapUsd: number
+  localCommissionUsd: number
+  brokerCommissionUsd: number
+}) {
+  const commissions = r2(args.localCommissionUsd + args.brokerCommissionUsd)
+  return {
+    ounces: r2(args.brokerLots * OZ_PER_LOT),
+    beforeCommissions: r2(args.buySellProfitUsd + args.swapUsd),
+    commissions,
+    netProfit: r2(args.buySellProfitUsd + args.swapUsd - commissions),
+  }
+}
+
+function bankPayload(form: BankHedgingForm) {
+  return {
+    freeSwapBroker: form.freeSwapBroker.trim() || null,
+    swapBroker: form.swapBroker.trim() || null,
+    buySellProfitUsd: num(form.buySellProfitUsd),
+    capitalUsedUsd: num(form.capitalUsedUsd),
+    brokerLots: num(form.brokerLots),
+    swapUsd: num(form.swapUsd),
+    localCommissionUsd: num(form.localCommissionUsd),
+    brokerCommissionUsd: num(form.brokerCommissionUsd),
+  }
+}
+
+function bankTranchePayload(form: BankTrancheForm) {
+  return {
+    closedBrokerLots: num(form.closedBrokerLots),
+    capitalUsedUsd: num(form.capitalUsedUsd),
+    buySellProfitUsd: num(form.buySellProfitUsd),
+    swapUsd: num(form.swapUsd),
+    localCommissionUsd: num(form.localCommissionUsd),
+    brokerCommissionUsd: num(form.brokerCommissionUsd),
+  }
+}
+
+function strategyLabel(type: string) {
+  if (type === 'local_sale_comex') return 'Premium (sell physical / buy hedge)'
+  if (type === 'local_purchase_comex') return 'Discount (buy physical / sell hedge)'
+  if (type === 'bank_hedging') return 'Bank hedging (two brokers / global swap)'
+  if (type === 'jewelry_manufacture') return 'Jewelry manufacture'
+  return type.replaceAll('_', ' ')
+}
+
+function trancheColumns(isBank: boolean): string[] {
+  return isBank
+    ? ['#', 'Lots (oz)', 'Capital used', 'Buy/sell profit', 'Global swap', 'Commissions', 'Net USD', 'Note']
+    : ['#', 'Kg', 'Lots (oz)', 'Local', 'Broker', 'Commissions', 'Net USD', 'Note']
+}
+
+function trancheRow(p: PartialClosing, isBank: boolean): (string | number)[] {
+  const d = p.details || {}
+  if (isBank) {
+    return [
+      p.tranche_number,
+      `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`,
+      usd(Number(d.capitalUsedUsd ?? 0)),
+      usd(Number(d.buySellProfitUsd ?? 0)),
+      usd(Number(d.swapUsd ?? 0)),
+      usd(Number(d.totalCommissionsUsd ?? 0)),
+      usd(p.net_after_commissions_usd),
+      p.note || '-',
+    ]
+  }
+  return [
+    p.tranche_number,
+    Number(d.closedQuantityKg ?? 0),
+    `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`,
+    usd(Number(d.physicalResultUsd ?? 0)),
+    usd(Number(d.hedgeResultUsd ?? 0)),
+    usd(Number(d.totalCommissionsUsd ?? 0)),
+    usd(p.net_after_commissions_usd),
+    p.note || '-',
+  ]
+}
+
 export default function AdminOperationsPage() {
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
@@ -262,6 +383,8 @@ export default function AdminOperationsPage() {
   const [legs, setLegs] = useState<LegForm>(emptyLegs)
   const [tranche, setTranche] = useState<TrancheForm>(emptyTranche)
   const [jewelry, setJewelry] = useState<JewelryForm>(emptyJewelry)
+  const [bank, setBank] = useState<BankHedgingForm>(emptyBank)
+  const [bankTranche, setBankTranche] = useState<BankTrancheForm>(emptyBankTranche)
   const [closeGross, setCloseGross] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -272,6 +395,8 @@ export default function AdminOperationsPage() {
   const activeAssets = assets.filter((a) => a.is_active)
   const editable = selected ? ['draft', 'planned', 'active', 'closing'].includes(selected.status) : false
   const isPremium = selected ? selected.operation_type !== 'local_purchase_comex' : legs.short
+  const isBank = selected?.operation_type === 'bank_hedging'
+  const isJewelry = selected?.operation_type === 'jewelry_manufacture'
 
   const legPreview = useMemo(
     () =>
@@ -302,6 +427,30 @@ export default function AdminOperationsPage() {
         brokerComm: num(tranche.brokerCommissionUsd),
       }),
     [tranche, isPremium],
+  )
+  const bankPreview = useMemo(
+    () =>
+      calcBank({
+        buySellProfitUsd: num(bank.buySellProfitUsd),
+        capitalUsedUsd: num(bank.capitalUsedUsd),
+        brokerLots: num(bank.brokerLots),
+        swapUsd: num(bank.swapUsd),
+        localCommissionUsd: num(bank.localCommissionUsd),
+        brokerCommissionUsd: num(bank.brokerCommissionUsd),
+      }),
+    [bank],
+  )
+  const bankTranchePreview = useMemo(
+    () =>
+      calcBank({
+        buySellProfitUsd: num(bankTranche.buySellProfitUsd),
+        capitalUsedUsd: num(bankTranche.capitalUsedUsd),
+        brokerLots: num(bankTranche.closedBrokerLots),
+        swapUsd: num(bankTranche.swapUsd),
+        localCommissionUsd: num(bankTranche.localCommissionUsd),
+        brokerCommissionUsd: num(bankTranche.brokerCommissionUsd),
+      }),
+    [bankTranche],
   )
   const closedKg = r2(partials.reduce((s, p) => s + Number(p.details?.closedQuantityKg ?? 0), 0))
   const closedLots = r2(partials.reduce((s, p) => s + Number(p.details?.closedBrokerLots ?? 0), 0))
@@ -343,7 +492,7 @@ export default function AdminOperationsPage() {
       supabase
         .from('operations')
         .select(
-          'id,operation_number,operation_type,title,description,asset_code,quantity_used,valuation_price_usd,valuation_basis,status,total_expenses_usd,total_eligible_balance,gross_result_usd,net_result_usd,profit_posted,started_at,closed_at,trade_legs,jewelry_details,created_at',
+          'id,operation_number,operation_type,title,description,asset_code,quantity_used,valuation_price_usd,valuation_basis,status,total_expenses_usd,total_eligible_balance,gross_result_usd,net_result_usd,profit_posted,started_at,closed_at,trade_legs,jewelry_details,bank_hedging_details,created_at',
         )
         .order('created_at', { ascending: false }),
     ])
@@ -396,6 +545,21 @@ export default function AdminOperationsPage() {
       localClosingPriceUsdPerKg: saved?.localClosingPriceUsdPerKg != null ? String(saved.localClosingPriceUsdPerKg) : '',
       brokerEntryPriceUsdPerOz: saved?.brokerEntryPriceUsdPerOz != null ? String(saved.brokerEntryPriceUsdPerOz) : '',
       brokerClosePriceUsdPerOz: saved?.brokerClosePriceUsdPerOz != null ? String(saved.brokerClosePriceUsdPerOz) : '',
+    })
+    const bh = o.bank_hedging_details
+    setBank({
+      freeSwapBroker: bh?.freeSwapBroker != null ? String(bh.freeSwapBroker) : '',
+      swapBroker: bh?.swapBroker != null ? String(bh.swapBroker) : '',
+      buySellProfitUsd: bh?.buySellProfitUsd != null ? String(bh.buySellProfitUsd) : '',
+      capitalUsedUsd: bh?.capitalUsedUsd != null ? String(bh.capitalUsedUsd) : '0',
+      brokerLots: bh?.brokerLots != null ? String(bh.brokerLots) : '0',
+      swapUsd: bh?.swapUsd != null ? String(bh.swapUsd) : '0',
+      localCommissionUsd: bh?.localCommissionUsd != null ? String(bh.localCommissionUsd) : '0',
+      brokerCommissionUsd: bh?.brokerCommissionUsd != null ? String(bh.brokerCommissionUsd) : '0',
+    })
+    setBankTranche({
+      ...emptyBankTranche,
+      swapUsd: bh?.swapUsd != null ? String(bh.swapUsd) : '0',
     })
   }
 
@@ -498,25 +662,50 @@ export default function AdminOperationsPage() {
     }, 'Jewelry details saved and net result computed.')
   }
 
+  async function saveBankHedging(e: FormEvent) {
+    e.preventDefault()
+    if (!selected) return
+    await run(async () => {
+      const { error: rpcError } = await supabase.rpc('save_operation_bank_hedging_details', {
+        p_operation_id: selected.id,
+        p_details: bankPayload(bank),
+      })
+      if (rpcError) throw rpcError
+    }, 'Bank hedging calculation saved — net profit computed.')
+  }
+
   async function recordPartial(e: FormEvent) {
     e.preventDefault()
     if (!selected) return
     await run(async () => {
-      const payload = tranchePayload(tranche, isPremium)
+      const payload = isBank ? bankTranchePayload(bankTranche) : tranchePayload(tranche, isPremium)
+      const note = isBank ? bankTranche.note.trim() || null : tranche.note.trim() || null
       const { error: rpcError } = await supabase.rpc('record_operation_partial_closing', {
         p_operation_id: selected.id,
         p_legs: payload,
-        p_note: tranche.note.trim() || null,
+        p_note: note,
       })
       if (rpcError) throw rpcError
-      setTranche((prev) => ({
-        ...prev,
-        closedQuantityKg: '',
-        closedBrokerLots: '0',
-        localCommissionUsd: '0',
-        brokerCommissionUsd: '0',
-        note: '',
-      }))
+      if (isBank) {
+        setBankTranche((prev) => ({
+          ...prev,
+          closedBrokerLots: '0',
+          capitalUsedUsd: '0',
+          buySellProfitUsd: '',
+          localCommissionUsd: '0',
+          brokerCommissionUsd: '0',
+          note: '',
+        }))
+      } else {
+        setTranche((prev) => ({
+          ...prev,
+          closedQuantityKg: '',
+          closedBrokerLots: '0',
+          localCommissionUsd: '0',
+          brokerCommissionUsd: '0',
+          note: '',
+        }))
+      }
     }, 'Partial closing tranche recorded.')
   }
 
@@ -578,6 +767,164 @@ export default function AdminOperationsPage() {
     }, 'Profit/loss allocations posted to investor accounts.')
   }
 
+  function tranchePdf(p: PartialClosing) {
+    if (!selected) return
+    const d = p.details || {}
+    const isBankTranche = selected.operation_type === 'bank_hedging'
+    const rows: (string | number)[][] = isBankTranche
+      ? [
+          ['Broker lots', `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`],
+          ['Capital used', `${usd(Number(d.capitalUsedUsd ?? 0))} USD`],
+          ['Buy/sell profit', `${usd(Number(d.buySellProfitUsd ?? 0))} USD`],
+          ['Global swap (regardless of long/short)', `${usd(Number(d.swapUsd ?? 0))} USD`],
+          ['Office / local commission', `${usd(Number(d.localCommissionUsd ?? 0))} USD`],
+          ['Broker commission', `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
+          ['Total commissions', `${usd(Number(d.totalCommissionsUsd ?? 0))} USD`],
+          ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
+          ['Note', p.note || '-'],
+        ]
+      : [
+          ['Closed quantity', `${Number(d.closedQuantityKg ?? 0)} kg`],
+          ['Closed broker lots', `${Number(d.closedBrokerLots ?? 0)} lots (${Number(d.hedgeOunces ?? 0)} oz)`],
+          ['Local entry price', `${usd(Number(d.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+          ['Local closing price', `${usd(Number(d.localClosingPriceUsdPerKg ?? 0))} USD/kg`],
+          ['Broker entry price', `${usd(Number(d.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
+          ['Broker closing price', `${usd(Number(d.brokerClosePriceUsdPerOz ?? 0))} USD/oz`],
+          ['Local physical result', `${usd(Number(d.physicalResultUsd ?? 0))} USD`],
+          ['Broker hedge result', `${usd(Number(d.hedgeResultUsd ?? 0))} USD`],
+          ['Office / local commission', `${usd(Number(d.localCommissionUsd ?? 0))} USD`],
+          ['Broker commission', `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
+          ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
+          ['Note', p.note || '-'],
+        ]
+    void downloadPdf({
+      filename: `dmex-operation-${selected.operation_number}-tranche-${p.tranche_number}.pdf`,
+      title: `Partial Closing Tranche #${p.tranche_number}`,
+      subtitle: `DMEX - Operation #${selected.operation_number}: ${selected.title}`,
+      meta: [
+        ['Tranche ID', p.id],
+        ['Recorded', new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        ['Strategy', strategyLabel(selected.operation_type)],
+      ],
+      sections: [{ title: 'Tranche calculation', columns: ['Field', 'Value'], rows }],
+    })
+  }
+
+  function operationPdf(o: Operation) {
+    const sections: PdfSection[] = []
+    const meta: [string, string][] = [
+      ['Operation ID', o.id],
+      ['Status', o.status],
+      ['Strategy', strategyLabel(o.operation_type)],
+      ['Asset / quantity', `${o.asset_code} ${Number(o.quantity_used).toLocaleString()}`],
+      ['Valuation price', `${usd(o.valuation_price_usd)} USD/unit`],
+      ['Eligible capital', `${Number(o.total_eligible_balance).toLocaleString()} ${o.asset_code}`],
+      ['Extra expenses', `${usd(o.total_expenses_usd)} USD`],
+      ['Gross result (after commissions)', o.gross_result_usd == null ? '-' : `${usd(o.gross_result_usd)} USD`],
+      ['Net result (after expenses)', o.net_result_usd == null ? '-' : `${usd(o.net_result_usd)} USD`],
+      ['Started / closed', `${o.started_at ? day(o.started_at) : '-'} / ${o.closed_at ? day(o.closed_at) : '-'}`],
+    ]
+
+    const tl = o.trade_legs
+    if (tl) {
+      const rows: (string | number)[][] = [
+        ['Physical quantity', `${Number(tl.physicalQuantityKg ?? 0)} kg`],
+        ['Local entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+        ['Local closing price', `${usd(Number(tl.localClosingPriceUsdPerKg ?? 0))} USD/kg`],
+        ['Broker lots / ounces', `${Number(tl.brokerLots ?? 0)} lots / ${Number(tl.hedgeOunces ?? 0)} oz`],
+        ['Broker entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
+        ['Broker closing price', `${usd(Number(tl.brokerClosePriceUsdPerOz ?? 0))} USD/oz`],
+        ['Local physical result', `${usd(Number(tl.physicalResultUsd ?? 0))} USD`],
+        ['Broker hedge result', `${usd(Number(tl.hedgeResultUsd ?? 0))} USD`],
+        ['Office / local commission', `${usd(Number(tl.localCommissionUsd ?? 0))} USD`],
+        ['Broker commission', `${usd(Number(tl.brokerCommissionUsd ?? 0))} USD`],
+        ['Net after commissions', `${usd(Number(tl.netAfterCommissionsUsd ?? 0))} USD`],
+      ]
+      sections.push({ title: 'Premium / Discount trade legs', columns: ['Field', 'Value'], rows })
+    }
+
+    const bh = o.bank_hedging_details
+    if (bh) {
+      sections.push({
+        title: 'Bank hedging calculation (two brokers / global swap)',
+        columns: ['Field', 'Value'],
+        rows: [
+          ['Free-swap broker', String(bh.freeSwapBroker || '-')],
+          ['Swap-paying broker', String(bh.swapBroker || '-')],
+          ['Buy / sell profit', `${usd(Number(bh.buySellProfitUsd ?? 0))} USD`],
+          ['Capital used', `${usd(Number(bh.capitalUsedUsd ?? 0))} USD`],
+          ['Broker lots / ounces', `${Number(bh.brokerLots ?? 0)} lots / ${Number(bh.hedgeOunces ?? 0)} oz`],
+          ['Global swap (regardless of long/short)', `${usd(Number(bh.swapUsd ?? 0))} USD`],
+          ['Office / local commission', `${usd(Number(bh.localCommissionUsd ?? 0))} USD`],
+          ['Broker commission', `${usd(Number(bh.brokerCommissionUsd ?? 0))} USD`],
+          ['Net profit', `${usd(Number(bh.netProfitUsd ?? 0))} USD`],
+        ],
+        notes: ['The swap is applied globally by the swap broker regardless of whether the position is long or short; the free-swap broker applies no swap.'],
+      })
+    }
+
+    const jew = o.jewelry_details
+    if (jew) {
+      sections.push({
+        title: 'Jewelry manufacture details',
+        columns: ['Field', 'Value'],
+        rows: Object.entries(jew).map(([k, v]) => [k.replaceAll(/([A-Z])/g, ' $1'), String(v ?? '-')]),
+      })
+    }
+
+    if (expenses.length) {
+      sections.push({
+        title: 'Extra expenses',
+        columns: ['Description', 'Amount', 'Asset', 'USD valuation'],
+        rows: expenses.map((x) => [x.description, String(x.amount), x.asset_code, usd(x.usd_valuation)]),
+      })
+    }
+
+    const isBankOperation = o.operation_type === 'bank_hedging'
+    if (partials.length) {
+      sections.push({
+        title: 'Partial closing tranches',
+        columns: trancheColumns(isBankOperation),
+        rows: partials.map((p) => trancheRow(p, isBankOperation)),
+      })
+    }
+
+    if (snapshots.length) {
+      sections.push({
+        title: 'Start balance snapshots',
+        columns: ['Investor', 'Asset', 'Eligible balance', 'Valuation USD', 'Eligible value USD'],
+        rows: snapshots.map((s) => [
+          s.profiles?.[0]?.full_name || s.profiles?.[0]?.email || s.investor_id,
+          s.asset_code,
+          String(s.eligible_balance),
+          usd(s.valuation_price_usd),
+          usd(s.eligible_value_usd),
+        ]),
+      })
+    }
+
+    if (allocations.length) {
+      sections.push({
+        title: 'Profit / loss allocations',
+        columns: ['Investor', 'Eligible', 'Profit / loss USD', 'Status'],
+        rows: allocations.map((a) => [
+          a.profiles?.[0]?.full_name || a.profiles?.[0]?.email || a.investor_id,
+          `${a.eligible_balance} ${a.eligible_asset_code}`,
+          usd(a.profit_usd),
+          a.status,
+        ]),
+      })
+    }
+
+    void downloadPdf({
+      filename: `dmex-operation-${o.operation_number}.pdf`,
+      title: `Operation #${o.operation_number} - ${o.title}`,
+      subtitle: 'DMEX - Complete transaction statement',
+      meta,
+      sections,
+    })
+  }
+
   if (loading || authLoading) {
     return <main className="min-h-screen bg-[#071426] p-8 text-white">Loading operations...</main>
   }
@@ -591,7 +938,8 @@ export default function AdminOperationsPage() {
         <h1 className="text-3xl font-bold text-[#d4b46a]">Operations management</h1>
         <p className="mt-2 text-slate-400">
           Premium: sell local physical + buy broker hedge (0.01 lot = 50 oz, 1 lot = 5,000 oz). Discount: the reverse.
-          Net = local result + hedge result - broker/office commissions - extra expenses.
+          Bank hedging: free-swap broker + global-swap broker regardless of long/short; net = buy/sell profit + global swap - commissions - extra expenses.
+          Every operation and tranche can be exported as a PDF transaction document.
         </p>
         {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
         {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
@@ -630,16 +978,23 @@ export default function AdminOperationsPage() {
           <h2 className="text-xl font-semibold text-[#d4b46a]">Operations</h2>
           <div className="mt-4 grid gap-2 md:grid-cols-2">
             {operations.map((o) => (
-              <button
+              <div
                 key={o.id}
-                onClick={() => selectOperation(o)}
-                className={`rounded-lg border p-4 text-left ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
+                className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
               >
-                <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                <span className="mt-1 block text-sm text-slate-400">
-                  {o.asset_code} &middot; {o.operation_type.replaceAll('_', ' ')} &middot; {o.status}
-                </span>
-              </button>
+                <button onClick={() => selectOperation(o)} className="min-w-0 flex-1 text-left">
+                  <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                  <span className="mt-1 block text-sm text-slate-400">
+                    {o.asset_code} &middot; {o.operation_type.replaceAll('_', ' ')} &middot; {o.status}
+                  </span>
+                </button>
+                <button
+                  onClick={() => operationPdf(o)}
+                  className="rounded border border-[#c5a45e]/40 px-2.5 py-1 text-xs text-[#d4b46a]"
+                >
+                  PDF
+                </button>
+              </div>
             ))}
             {!operations.length && <p className="text-slate-400">No operations created yet.</p>}
           </div>
@@ -653,11 +1008,12 @@ export default function AdminOperationsPage() {
                 <p className="mt-1 text-sm text-slate-400">
                   #{selected.operation_number} &middot; {selected.asset_code} {Number(selected.quantity_used).toLocaleString()} &middot;
                   {' '}valuation {usd(selected.valuation_price_usd)} USD/unit &middot;{' '}
-                  <span className="text-[#d4b46a]">{isPremium ? 'Premium (sell physical / buy hedge)' : 'Discount (buy physical / sell hedge)'}</span>
+                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type)}</span>
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-full border border-[#c5a45e]/40 px-3 py-1 text-sm capitalize">{selected.status}</span>
+                <button className={secondaryBtn} onClick={() => operationPdf(selected)}>Export transaction PDF</button>
                 {selected.status === 'draft' && (
                   <button className={secondaryBtn} disabled={busy} onClick={markPlanned}>Mark planned</button>
                 )}
@@ -690,7 +1046,7 @@ export default function AdminOperationsPage() {
               </div>
             </div>
 
-            {editable && (
+            {editable && !isBank && !isJewelry && (
               <div className="rounded-lg border border-slate-700 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold text-[#d4b46a]">
@@ -748,20 +1104,140 @@ export default function AdminOperationsPage() {
               </div>
             )}
 
+            {editable && isBank && (
+              <div className="rounded-lg border border-slate-700 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-[#d4b46a]">Bank hedging calculation — two brokers, global swap</h3>
+                    <p className="text-xs text-slate-400">
+                      Broker A gives free swap (no swap applied); Broker B gives/pays the swap globally regardless of whether the position is long or short.
+                      Capital used is recorded for reference; net profit = buy/sell profit + global swap - commissions.
+                    </p>
+                  </div>
+                </div>
+                <form onSubmit={saveBankHedging} className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className={label}>Free-swap broker</label>
+                    <input className={field} placeholder="e.g. Bank A (free swap)" value={bank.freeSwapBroker} onChange={(e) => setBank({ ...bank, freeSwapBroker: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Swap broker (gives / pays global swap)</label>
+                    <input className={field} placeholder="e.g. Bank B (swap)" value={bank.swapBroker} onChange={(e) => setBank({ ...bank, swapBroker: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Broker lots (0.01 = 50 oz; 1 = 5,000 oz)</label>
+                    <input className={field} type="number" min="0" step="0.01" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Buy / sell profit (USD, signed)</label>
+                    <input className={field} type="number" step="any" value={bank.buySellProfitUsd} onChange={(e) => setBank({ ...bank, buySellProfitUsd: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className={label}>Capital used (USD, informational)</label>
+                    <input className={field} type="number" min="0" step="any" value={bank.capitalUsedUsd} onChange={(e) => setBank({ ...bank, capitalUsedUsd: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Global swap (USD, + received / - paid)</label>
+                    <input className={field} type="number" step="any" value={bank.swapUsd} onChange={(e) => setBank({ ...bank, swapUsd: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Office / local commission (USD)</label>
+                    <input className={field} type="number" min="0" step="any" value={bank.localCommissionUsd} onChange={(e) => setBank({ ...bank, localCommissionUsd: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Broker commission (USD)</label>
+                    <input className={field} type="number" min="0" step="any" value={bank.brokerCommissionUsd} onChange={(e) => setBank({ ...bank, brokerCommissionUsd: e.target.value })} />
+                  </div>
+                  <div className="flex items-end">
+                    <button className={`${btn} w-full`} disabled={busy}>Save bank hedging</button>
+                  </div>
+                </form>
+                <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <span className="text-slate-400">Hedge size</span>
+                    <p className="text-sm font-semibold tabular-nums">{bankPreview.ounces} oz</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Buy/sell + global swap</span>
+                    <p className="text-sm font-semibold tabular-nums">{usd(bankPreview.beforeCommissions)} USD</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Commissions</span>
+                    <p className="text-sm font-semibold tabular-nums">{usd(bankPreview.commissions)} USD</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Net profit (before extra expenses)</span>
+                    <p className={`text-sm font-semibold tabular-nums ${bankPreview.netProfit - Number(selected.total_expenses_usd) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {usd(bankPreview.netProfit - Number(selected.total_expenses_usd))} USD
+                    </p>
+                  </div>
+                </div>
+                {selected.bank_hedging_details?.netProfitUsd != null && (
+                  <p className="mt-2 text-xs text-slate-400">
+                    Saved: free-swap broker <span className="text-white">{String(selected.bank_hedging_details.freeSwapBroker || '-')}</span>,
+                    swap broker <span className="text-white">{String(selected.bank_hedging_details.swapBroker || '-')}</span>,
+                    buy/sell {usd(Number(selected.bank_hedging_details.buySellProfitUsd ?? 0))} +
+                    swap {usd(Number(selected.bank_hedging_details.swapUsd ?? 0))} -
+                    commissions {usd(Number(selected.bank_hedging_details.totalCommissionsUsd ?? 0))} =
+                    <span className="text-[#d4b46a]"> {usd(Number(selected.bank_hedging_details.netProfitUsd))} USD net profit</span>
+                    {' '}(capital used {usd(Number(selected.bank_hedging_details.capitalUsedUsd ?? 0))} USD,{' '}
+                    {Number(selected.bank_hedging_details.hedgeOunces ?? 0)} oz)
+                  </p>
+                )}
+              </div>
+            )}
+
             {editable && ['active', 'closing'].includes(selected.status) && (
               <div className="rounded-lg border border-[#c5a45e]/30 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-[#d4b46a]">Partial closings (up to 20 tranches)</h3>
                     <p className="text-xs text-slate-400">
-                      Each tranche has its own closed kg, broker lots, prices and commissions. Prices default to the saved trade legs.
+                      {isBank
+                        ? 'Each bank hedging tranche records its own closed lots, capital used, buy/sell profit, global swap and commissions.'
+                        : 'Each tranche has its own closed kg, broker lots, prices and commissions. Prices default to the saved trade legs.'}
                     </p>
                   </div>
                   <div className="text-right text-xs tabular-nums text-slate-300">
-                    <p>Closed: {closedKg} kg / {closedLots} lots</p>
-                    <p>Remaining: {remainingKg} kg / {remainingLots} lots</p>
+                    <p>Closed: {isBank ? `${closedLots} lots` : `${closedKg} kg / ${closedLots} lots`}</p>
+                    <p>Remaining: {isBank ? `${remainingLots} lots` : `${remainingKg} kg / ${remainingLots} lots`}</p>
                   </div>
                 </div>
+                {isBank ? (
+                  <form onSubmit={recordPartial} className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className={label}>Closed broker lots (0.01 = 50 oz)</label>
+                      <input className={field} type="number" min="0" step="0.01" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className={label}>Capital used this tranche (USD)</label>
+                      <input className={field} type="number" min="0" step="any" value={bankTranche.capitalUsedUsd} onChange={(e) => setBankTranche({ ...bankTranche, capitalUsedUsd: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className={label}>Buy / sell profit this tranche (USD, signed)</label>
+                      <input className={field} type="number" step="any" value={bankTranche.buySellProfitUsd} onChange={(e) => setBankTranche({ ...bankTranche, buySellProfitUsd: e.target.value })} required />
+                    </div>
+                    <div>
+                      <label className={label}>Global swap (USD, + received / - paid)</label>
+                      <input className={field} type="number" step="any" value={bankTranche.swapUsd} onChange={(e) => setBankTranche({ ...bankTranche, swapUsd: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className={label}>Office / local commission (USD)</label>
+                      <input className={field} type="number" min="0" step="any" value={bankTranche.localCommissionUsd} onChange={(e) => setBankTranche({ ...bankTranche, localCommissionUsd: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className={label}>Broker commission (USD)</label>
+                      <input className={field} type="number" min="0" step="any" value={bankTranche.brokerCommissionUsd} onChange={(e) => setBankTranche({ ...bankTranche, brokerCommissionUsd: e.target.value })} />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className={label}>Note (optional)</label>
+                      <input className={field} placeholder="e.g. first tranche with swap broker B" value={bankTranche.note} onChange={(e) => setBankTranche({ ...bankTranche, note: e.target.value })} />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <button className={btn} disabled={busy}>Record tranche #{partials.length + 1}</button>
+                    </div>
+                  </form>
+                ) : (
                 <form onSubmit={recordPartial} className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className={label}>Closed quantity this tranche (kg)</label>
@@ -803,7 +1279,27 @@ export default function AdminOperationsPage() {
                     <button className={btn} disabled={busy}>Record tranche #{partials.length + 1}</button>
                   </div>
                 </form>
-                <Breakdown calc={tranchePreview} expenses={0} />
+                )}
+                {isBank ? (
+                  <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-3">
+                    <div>
+                      <span className="text-slate-400">Hedge size</span>
+                      <p className="text-sm font-semibold tabular-nums">{bankTranchePreview.ounces} oz</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Buy/sell + global swap - commissions</span>
+                      <p className="text-sm font-semibold tabular-nums">{usd(bankTranchePreview.beforeCommissions)} - {usd(bankTranchePreview.commissions)}</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Tranche net profit</span>
+                      <p className={`text-sm font-semibold tabular-nums ${bankTranchePreview.netProfit >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                        {usd(bankTranchePreview.netProfit)} USD
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <Breakdown calc={tranchePreview} expenses={0} />
+                )}
               </div>
             )}
 
@@ -883,7 +1379,7 @@ export default function AdminOperationsPage() {
               <div className="rounded-lg border border-amber-500/30 p-4">
                 <h3 className="font-semibold text-[#d4b46a]">Close operation</h3>
                 <p className="mt-1 text-sm text-slate-400">
-                  Leave gross blank to use the recorded partial-closing tranches, jewelry details or trade legs.
+                  Leave gross blank to use the recorded partial-closing tranches, bank hedging net profit, jewelry details or trade legs.
                   Extra expenses are deducted automatically to produce the net USD distributed to investors.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-3">
@@ -909,29 +1405,23 @@ export default function AdminOperationsPage() {
                   <table className="w-full min-w-[820px] text-left text-sm">
                     <thead className="text-slate-400">
                       <tr>
-                        <th className="p-2">#</th><th className="p-2">Kg</th><th className="p-2">Lots (oz)</th>
-                        <th className="p-2">Local</th><th className="p-2">Broker</th><th className="p-2">Commissions</th>
-                        <th className="p-2">Net USD</th><th className="p-2">Note</th>
+                        {trancheColumns(isBank).map((c) => <th key={c} className="p-2">{c}</th>)}
+                        <th className="p-2">PDF</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {partials.map((p) => {
-                        const d = p.details || {}
-                        return (
-                          <tr key={p.id} className="border-t border-slate-700">
-                            <td className="p-2">{p.tranche_number}</td>
-                            <td className="p-2 tabular-nums">{Number(d.closedQuantityKg ?? 0)}</td>
-                            <td className="p-2 tabular-nums">{Number(d.closedBrokerLots ?? 0)} ({Number(d.hedgeOunces ?? 0)} oz)</td>
-                            <td className="p-2 tabular-nums">{usd(Number(d.physicalResultUsd ?? 0))}</td>
-                            <td className="p-2 tabular-nums">{usd(Number(d.hedgeResultUsd ?? 0))}</td>
-                            <td className="p-2 tabular-nums">{usd(Number(d.totalCommissionsUsd ?? 0))}</td>
-                            <td className={`p-2 tabular-nums ${p.net_after_commissions_usd >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                              {usd(p.net_after_commissions_usd)}
+                      {partials.map((p) => (
+                        <tr key={p.id} className="border-t border-slate-700">
+                          {trancheRow(p, isBank).map((cell, i) => (
+                            <td key={i} className={`p-2 ${i === 6 ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === 7 ? 'text-slate-400' : 'tabular-nums'}`}>
+                              {cell}
                             </td>
-                            <td className="p-2 text-slate-400">{p.note || '-'}</td>
-                          </tr>
-                        )
-                      })}
+                          ))}
+                          <td className="p-2">
+                            <button onClick={() => tranchePdf(p)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">PDF</button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
