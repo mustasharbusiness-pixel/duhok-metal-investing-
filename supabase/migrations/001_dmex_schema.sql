@@ -1569,7 +1569,12 @@ begin
     raise exception 'hedgeDirection must be long or short.';
   end if;
 
-  v_hedge_dir := coalesce(v_hedge_dir, case when v_short then 'long' else 'short' end);
+  -- Premium (sell physical, buy broker hedge) -> long hedge;
+  -- Discount (buy physical, sell broker hedge) -> short hedge.
+  if v_hedge_dir is not null and v_hedge_dir <> (case when v_short then 'long' else 'short' end) then
+    raise exception 'Premium requires a long (buy) broker hedge; discount requires a short (sell) broker hedge.';
+  end if;
+  v_hedge_dir := case when v_short then 'long' else 'short' end;
   v_physical := round(
     (case when v_short then v_local_entry - v_local_close else v_local_close - v_local_entry end) * v_qty, 2
   );
@@ -1578,24 +1583,31 @@ begin
     * (v_lots * 5000), 2
   );
   v_before := v_physical + v_hedge;
-  v_commissions := v_local_comm + v_broker_comm;
-  v_net_after := v_before - v_commissions;
+  v_commissions := round(v_local_comm + v_broker_comm, 2);
+  v_net_after := round(v_before - v_commissions, 2);
 
   v_details := p_legs || jsonb_build_object(
+    'strategy', case when v_short then 'premium' else 'discount' end,
+    'physicalSide', case when v_short then 'sell' else 'buy' end,
+    'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
     'effectiveHedgeDirection', v_hedge_dir,
     'hedgeOunces', v_lots * 5000,
-    'equivalentKg', v_lots * 150,
+    'equivalentKg', round(v_lots * 5000 / 32.1507466, 4),
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
     'beforeCommissionsUsd', v_before,
+    'localCommissionUsd', v_local_comm,
+    'brokerCommissionUsd', v_broker_comm,
     'totalCommissionsUsd', v_commissions,
     'netAfterCommissionsUsd', v_net_after
   );
 
+  -- gross_result_usd holds the result after commissions but before operation expenses,
+  -- matching partial-closing tranches and close_operation().
   update public.operations
     set trade_legs = v_details,
-        gross_result_usd = v_before,
+        gross_result_usd = v_net_after,
         net_result_usd = round(v_net_after - total_expenses_usd, 2)
     where id = v_op.id;
 
@@ -1728,7 +1740,9 @@ begin
 
   v_qty := (p_legs ->> 'closedQuantityKg')::numeric;
   v_lots := coalesce((p_legs ->> 'closedBrokerLots')::numeric, 0);
-  v_short := coalesce((p_legs ->> 'short')::boolean, true);
+  v_short := coalesce((p_legs ->> 'short')::boolean,
+                      coalesce((v_op.trade_legs ->> 'short')::boolean,
+                               v_op.operation_type <> 'local_purchase_comex'));
 
   if v_qty is null or v_qty <= 0 or v_lots < 0
      or (p_legs ->> 'localEntryPriceUsdPerKg')::numeric is null
@@ -1737,16 +1751,24 @@ begin
      or (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric is null then
     raise exception 'Partial closing requires positive quantity and all entry/close prices.';
   end if;
+  if nullif(btrim(p_legs ->> 'hedgeDirection'), '') is not null
+     and (p_legs ->> 'hedgeDirection') <> (case when v_short then 'long' else 'short' end) then
+    raise exception 'Premium requires a long (buy) broker hedge; discount requires a short (sell) broker hedge.';
+  end if;
+
+  select coalesce(sum((details ->> 'closedQuantityKg')::numeric), 0),
+         coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0)
+    into v_closed_qty, v_closed_lots
+    from public.operation_partial_closings where operation_id = v_op.id;
+
   if v_op.trade_legs ? 'physicalQuantityKg' then
-    select coalesce(sum((details ->> 'closedQuantityKg')::numeric), 0) into v_closed_qty
-      from public.operation_partial_closings where operation_id = v_op.id;
     if v_closed_qty + v_qty > (v_op.trade_legs ->> 'physicalQuantityKg')::numeric + 1e-8 then
-      raise exception 'Cumulative closed quantity exceeds operation quantity.';
+      raise exception 'Cumulative closed quantity exceeds operation trade legs quantity.';
     end if;
+  elsif v_closed_qty + v_qty > v_op.quantity_used + 1e-8 then
+    raise exception 'Cumulative closed quantity exceeds operation quantity.';
   end if;
   if v_op.trade_legs ? 'brokerLots' then
-    select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
-      from public.operation_partial_closings where operation_id = v_op.id;
     if v_closed_lots + v_lots > (v_op.trade_legs ->> 'brokerLots')::numeric + 1e-8 then
       raise exception 'Cumulative closed broker lots exceed operation lots.';
     end if;
@@ -1759,7 +1781,7 @@ begin
      end) * v_qty, 2
   );
   v_hedge := round(
-    (case when coalesce(nullif(btrim(p_legs ->> 'hedgeDirection'), ''), case when v_short then 'long' else 'short' end) = 'long'
+    (case when v_short
       then (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric - (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric
       else (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric - (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric
      end) * (v_lots * 5000), 2
@@ -1768,16 +1790,18 @@ begin
     coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0)
     + coalesce((p_legs ->> 'brokerCommissionUsd')::numeric, 0), 2
   );
-  v_net_after := v_physical + v_hedge - v_commissions;
+  v_net_after := round(v_physical + v_hedge - v_commissions, 2);
 
   v_details := p_legs || jsonb_build_object(
+    'strategy', case when v_short then 'premium' else 'discount' end,
+    'effectiveHedgeDirection', case when v_short then 'long' else 'short' end,
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
-    'beforeCommissionsUsd', v_physical + v_hedge,
+    'beforeCommissionsUsd', round(v_physical + v_hedge, 2),
     'totalCommissionsUsd', v_commissions,
     'netAfterCommissionsUsd', v_net_after,
     'hedgeOunces', v_lots * 5000,
-    'equivalentKg', v_lots * 150
+    'equivalentKg', round(v_lots * 5000 / 32.1507466, 4)
   );
 
   insert into public.operation_partial_closings (
