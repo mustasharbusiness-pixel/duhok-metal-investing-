@@ -1292,7 +1292,7 @@ begin
     elsif v_op.trade_legs ? 'netAfterCommissionsUsd' then
       v_gross := round((v_op.trade_legs ->> 'netAfterCommissionsUsd')::numeric, 2);
     else
-      raise exception 'Enter a gross result USD or record trade legs, jewelry details, or partial closings first.';
+      raise exception 'Save entry data and record a partial or full closing first, or enter a manual gross result USD (or jewelry/bank hedging details).';
     end if;
   end if;
   if v_op.gross_result_usd is not null and v_op.gross_result_usd <> v_gross then
@@ -1540,26 +1540,18 @@ declare
   v_short boolean;
   v_qty numeric;
   v_local_entry numeric;
-  v_local_close numeric;
   v_lots numeric;
   v_broker_entry numeric;
-  v_broker_close numeric;
-  v_local_comm numeric;
-  v_broker_comm numeric;
   v_hedge_dir text;
-  v_physical numeric;
-  v_hedge numeric;
-  v_before numeric;
-  v_commissions numeric;
-  v_net_after numeric;
   v_oz_per_lot numeric;
+  v_existing_tranches integer;
   v_details jsonb;
 begin
   if not public.is_admin() then
-    raise exception 'Only an active administrator can save trade legs.';
+    raise exception 'Only an active administrator can save entry data.';
   end if;
   if p_legs is null or jsonb_typeof(p_legs) <> 'object' then
-    raise exception 'Trade legs must be a JSON object.';
+    raise exception 'Entry data must be a JSON object.';
   end if;
 
   select * into v_op from public.operations where id = p_operation_id for update;
@@ -1567,24 +1559,21 @@ begin
     raise exception 'Operation not found.';
   end if;
   if v_op.status = 'closed' then
-    raise exception 'Cannot modify trade legs of a closed operation.';
+    raise exception 'Cannot modify entry data of a closed operation.';
   end if;
 
+  -- Phase 1 (entry): local entry price, broker entry price, quantity and broker lots.
+  -- Closing prices and commissions are entered later with each partial or full closing.
   v_short := coalesce((p_legs ->> 'short')::boolean, true);
   v_qty := (p_legs ->> 'physicalQuantityKg')::numeric;
   v_local_entry := (p_legs ->> 'localEntryPriceUsdPerKg')::numeric;
-  v_local_close := (p_legs ->> 'localClosingPriceUsdPerKg')::numeric;
   v_lots := coalesce((p_legs ->> 'brokerLots')::numeric, 0);
   v_broker_entry := coalesce((p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric, 0);
-  v_broker_close := coalesce((p_legs ->> 'brokerClosePriceUsdPerOz')::numeric, 0);
-  v_local_comm := coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0);
-  v_broker_comm := coalesce((p_legs ->> 'brokerCommissionUsd')::numeric, 0);
   v_hedge_dir := nullif(btrim(p_legs ->> 'hedgeDirection'), '');
 
   if v_qty is null or v_qty <= 0 or v_local_entry is null or v_local_entry < 0
-     or v_local_close is null or v_local_close < 0 or v_lots < 0
-     or v_broker_entry < 0 or v_broker_close < 0 or v_local_comm < 0 or v_broker_comm < 0 then
-    raise exception 'Invalid trade leg quantities, prices or commissions.';
+     or v_lots <= 0 or v_broker_entry is null or v_broker_entry < 0 then
+    raise exception 'Entry requires a positive quantity and broker lots, plus non-negative local and broker entry prices.';
   end if;
   if v_hedge_dir is not null and v_hedge_dir not in ('long', 'short') then
     raise exception 'hedgeDirection must be long or short.';
@@ -1600,46 +1589,45 @@ begin
   if v_oz_per_lot is null then
     raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
   end if;
-  v_physical := round(
-    (case when v_short then v_local_entry - v_local_close else v_local_close - v_local_entry end) * v_qty, 2
-  );
-  v_hedge := round(
-    (case when v_hedge_dir = 'long' then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end)
-    * (v_lots * v_oz_per_lot), 2
-  );
-  v_before := v_physical + v_hedge;
-  v_commissions := round(v_local_comm + v_broker_comm, 2);
-  v_net_after := round(v_before - v_commissions, 2);
 
-  v_details := p_legs || jsonb_build_object(
+  select count(*) into v_existing_tranches
+    from public.operation_partial_closings where operation_id = v_op.id;
+  if v_existing_tranches > 0 and v_op.trade_legs is not null
+     and (coalesce((v_op.trade_legs ->> 'short')::boolean, true) <> v_short
+       or round((v_op.trade_legs ->> 'physicalQuantityKg')::numeric, 6) <> round(v_qty, 6)
+       or round((v_op.trade_legs ->> 'localEntryPriceUsdPerKg')::numeric, 6) <> round(v_local_entry, 6)
+       or round((v_op.trade_legs ->> 'brokerLots')::numeric, 6) <> round(v_lots, 6)
+       or round((v_op.trade_legs ->> 'brokerEntryPriceUsdPerOz')::numeric, 6) <> round(v_broker_entry, 6)) then
+    raise exception 'Entry prices, quantity and lots are locked once closing tranches exist.';
+  end if;
+
+  v_details := jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
     'physicalSide', case when v_short then 'sell' else 'buy' end,
     'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
+    'entryPhase', true,
+    'physicalQuantityKg', v_qty,
+    'localEntryPriceUsdPerKg', v_local_entry,
+    'brokerLots', v_lots,
+    'brokerEntryPriceUsdPerOz', v_broker_entry,
     'effectiveHedgeDirection', v_hedge_dir,
     'ozPerLot', v_oz_per_lot,
     'hedgeOunces', v_lots * v_oz_per_lot,
-    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4),
-    'physicalResultUsd', v_physical,
-    'hedgeResultUsd', v_hedge,
-    'beforeCommissionsUsd', v_before,
-    'localCommissionUsd', v_local_comm,
-    'brokerCommissionUsd', v_broker_comm,
-    'totalCommissionsUsd', v_commissions,
-    'netAfterCommissionsUsd', v_net_after
+    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4)
   );
 
-  -- gross_result_usd holds the result after commissions but before operation expenses,
-  -- matching partial-closing tranches and close_operation().
+  -- No P&L until a closing (partial or full) is recorded; gross/net come from tranche sums.
   update public.operations
     set trade_legs = v_details,
-        gross_result_usd = v_net_after,
-        net_result_usd = round(v_net_after - total_expenses_usd, 2)
+        gross_result_usd = case when v_existing_tranches > 0 then gross_result_usd else null end,
+        net_result_usd = case when v_existing_tranches > 0 then net_result_usd else null end
     where id = v_op.id;
 
   perform public.write_audit_log(
     'trade_legs_saved', 'operations', v_op.id,
-    format('Trade legs saved (gross: %s, net after commissions: %s USD)', v_before, v_net_after)
+    format('Entry saved (%s kg @ %s USD/kg local, %s lots / %s oz @ %s USD/oz broker)',
+           v_qty, v_local_entry, v_lots, v_lots * v_oz_per_lot, v_broker_entry)
   );
   return v_details;
 end;
@@ -1833,11 +1821,19 @@ declare
   v_swap numeric;
   v_capital numeric;
   v_oz_per_lot numeric;
+  v_entry_qty numeric;
+  v_entry_lots numeric;
+  v_local_entry numeric;
+  v_broker_entry numeric;
+  v_local_close numeric;
+  v_broker_close numeric;
+  v_closing_type text;
+  v_full_close boolean;
   v_details jsonb;
   v_id uuid;
 begin
   if not public.is_admin() then
-    raise exception 'Only an active administrator can record partial closings.';
+    raise exception 'Only an active administrator can record closings.';
   end if;
   if p_legs is null or jsonb_typeof(p_legs) <> 'object' then
     raise exception 'Partial closing legs must be a JSON object.';
@@ -1918,53 +1914,63 @@ begin
     return v_id;
   end if;
 
-  v_qty := (p_legs ->> 'closedQuantityKg')::numeric;
-  v_lots := coalesce((p_legs ->> 'closedBrokerLots')::numeric, 0);
-  v_short := coalesce((p_legs ->> 'short')::boolean,
-                      coalesce((v_op.trade_legs ->> 'short')::boolean,
-                               v_op.operation_type <> 'local_purchase_comex'));
-
-  if v_qty is null or v_qty <= 0 or v_lots < 0
-     or (p_legs ->> 'localEntryPriceUsdPerKg')::numeric is null
-     or (p_legs ->> 'localClosingPriceUsdPerKg')::numeric is null
-     or (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric is null
-     or (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric is null then
-    raise exception 'Partial closing requires positive quantity and all entry/close prices.';
+  -- Premium / Discount closing: entry prices come from the saved entry data;
+  -- closing prices, closed quantity, closed lots and commissions are entered now.
+  if v_op.trade_legs is null
+     or (v_op.trade_legs ->> 'localEntryPriceUsdPerKg')::numeric is null
+     or (v_op.trade_legs ->> 'brokerEntryPriceUsdPerOz')::numeric is null then
+    raise exception 'Save the operation entry data (local entry price, broker entry price, quantity and lots) before recording a closing.';
   end if;
-  if nullif(btrim(p_legs ->> 'hedgeDirection'), '') is not null
-     and (p_legs ->> 'hedgeDirection') <> (case when v_short then 'long' else 'short' end) then
-    raise exception 'Premium requires a long (buy) broker hedge; discount requires a short (sell) broker hedge.';
-  end if;
+  v_short := coalesce((v_op.trade_legs ->> 'short')::boolean,
+                      v_op.operation_type <> 'local_purchase_comex');
+  v_entry_qty := coalesce((v_op.trade_legs ->> 'physicalQuantityKg')::numeric, v_op.quantity_used);
+  v_entry_lots := coalesce((v_op.trade_legs ->> 'brokerLots')::numeric, 0);
+  v_local_entry := (v_op.trade_legs ->> 'localEntryPriceUsdPerKg')::numeric;
+  v_broker_entry := (v_op.trade_legs ->> 'brokerEntryPriceUsdPerOz')::numeric;
+  v_local_close := (p_legs ->> 'localClosingPriceUsdPerKg')::numeric;
+  v_broker_close := (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric;
+  v_full_close := coalesce((p_legs ->> 'fullClose')::boolean, false);
 
   select coalesce(sum((details ->> 'closedQuantityKg')::numeric), 0),
          coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0)
     into v_closed_qty, v_closed_lots
     from public.operation_partial_closings where operation_id = v_op.id;
 
-  if v_op.trade_legs ? 'physicalQuantityKg' then
-    if v_closed_qty + v_qty > (v_op.trade_legs ->> 'physicalQuantityKg')::numeric + 1e-8 then
-      raise exception 'Cumulative closed quantity exceeds operation trade legs quantity.';
-    end if;
-  elsif v_closed_qty + v_qty > v_op.quantity_used + 1e-8 then
-    raise exception 'Cumulative closed quantity exceeds operation quantity.';
+  v_qty := case when p_legs ? 'closedQuantityKg'
+                  then (p_legs ->> 'closedQuantityKg')::numeric
+                  else round(v_entry_qty - v_closed_qty, 6) end;
+  v_lots := case when p_legs ? 'closedBrokerLots'
+                  then (p_legs ->> 'closedBrokerLots')::numeric
+                  else round(v_entry_lots - v_closed_lots, 6) end;
+
+  if v_qty is null or v_qty <= 0 or v_lots is null or v_lots < 0
+     or v_local_close is null or v_local_close < 0
+     or v_broker_close is null or v_broker_close < 0 then
+    raise exception 'Closing requires a positive closed quantity and non-negative local and broker closing prices.';
   end if;
-  if v_op.trade_legs ? 'brokerLots' then
-    if v_closed_lots + v_lots > (v_op.trade_legs ->> 'brokerLots')::numeric + 1e-8 then
-      raise exception 'Cumulative closed broker lots exceed operation lots.';
-    end if;
+  if v_closed_qty + v_qty > v_entry_qty + 1e-8 then
+    raise exception 'Cumulative closed quantity exceeds operation entry quantity.';
+  end if;
+  if v_closed_lots + v_lots > v_entry_lots + 1e-8 then
+    raise exception 'Cumulative closed broker lots exceed operation entry lots.';
+  end if;
+  if v_full_close and (v_closed_qty + v_qty < v_entry_qty - 1e-8
+                       or v_closed_lots + v_lots < v_entry_lots - 1e-8) then
+    raise exception 'Full closing must cover the entire remaining quantity and broker lots.';
   end if;
 
+  v_closing_type := case
+    when abs(v_closed_qty + v_qty - v_entry_qty) < 1e-8
+     and abs(v_closed_lots + v_lots - v_entry_lots) < 1e-8 then 'full'
+    else 'partial'
+  end;
+
   v_physical := round(
-    (case when v_short
-      then (p_legs ->> 'localEntryPriceUsdPerKg')::numeric - (p_legs ->> 'localClosingPriceUsdPerKg')::numeric
-      else (p_legs ->> 'localClosingPriceUsdPerKg')::numeric - (p_legs ->> 'localEntryPriceUsdPerKg')::numeric
-     end) * v_qty, 2
+    (case when v_short then v_local_entry - v_local_close else v_local_close - v_local_entry end) * v_qty, 2
   );
   v_hedge := round(
-    (case when v_short
-      then (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric - (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric
-      else (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric - (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric
-     end) * (v_lots * v_oz_per_lot), 2
+    (case when v_short then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end)
+    * (v_lots * v_oz_per_lot), 2
   );
   v_commissions := round(
     coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0)
@@ -1974,7 +1980,17 @@ begin
 
   v_details := p_legs || jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
+    'closingType', v_closing_type,
     'effectiveHedgeDirection', case when v_short then 'long' else 'short' end,
+    'entryPhase', false,
+    'physicalQuantityKg', v_entry_qty,
+    'localEntryPriceUsdPerKg', v_local_entry,
+    'brokerEntryPriceUsdPerOz', v_broker_entry,
+    'brokerLots', v_entry_lots,
+    'closedQuantityKg', v_qty,
+    'closedBrokerLots', v_lots,
+    'localClosingPriceUsdPerKg', v_local_close,
+    'brokerClosePriceUsdPerOz', v_broker_close,
     'ozPerLot', v_oz_per_lot,
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
@@ -2002,7 +2018,8 @@ begin
 
   perform public.write_audit_log(
     'partial_closing_recorded', 'operation_partial_closings', v_id,
-    format('Tranche %s recorded (net after commissions: %s USD)', v_tranche, v_net_after)
+    format('%s closing tranche %s recorded (physical: %s, hedge: %s, commissions: %s, net: %s USD)',
+           initcap(v_closing_type), v_tranche, v_physical, v_hedge, v_commissions, v_net_after)
   );
   return v_id;
 end;
