@@ -75,7 +75,8 @@ node node_modules/next/dist/bin/next dev
 
 1. **Investor deposit**: investor signs in -> `/investor/deposit` -> submits request -> admin `/admin/deposits` approves (credits `investor_asset_ledger` `deposit_credit`, capital).
 2. **Operation**: admin `/admin/operations` creates draft -> optionally saves Premium/Discount trade legs, bank hedging details, jewelry details or expenses -> **Start & snapshot** captures active investors' eligible capital of the operation asset -> records up to 20 partial-closing tranches if needed -> **Close & calculate allocations** distributes net USD pro rata by eligible value -> **Post allocations** credits/debits each investor's USD `profit` ledger once.
-   - **Premium**: sell local physical + buy broker hedge; **Discount**: buy local physical + sell broker hedge; `0.01 lot = 50 oz`, `1 lot = 5,000 oz`.
+   - **Premium**: sell local physical + buy broker hedge; **Discount**: buy local physical + sell broker hedge; identical calculation for gold and silver.
+   - Lot sizing by metal (`public.oz_per_lot`): **XAG silver** `1.0 lot = 5,000 oz` (`0.01 = 50 oz`), **XAU gold** `1.0 lot = 100 oz` (`0.01 = 1 oz`).
    - **Bank hedging**: free-swap broker + swap broker (global swap applied regardless of long/short); net profit = buy/sell profit + swap - commissions; capital used and lots are recorded.
 3. **PDF documents**: every transaction row (ledger entry, deposit, withdrawal, custody movement, audit event, operation, partial-closing tranche) has a **PDF** button, and each list has a PDF report export. All CSV export has been removed.
 4. **Withdrawal**: investor `/investor` submits profit (USD) or capital (asset) withdrawal -> amount is reserved -> admin `/admin/withdrawals` approves -> **Confirm payment** with mandatory payment reference + checkbox -> investor ledger debited exactly once.

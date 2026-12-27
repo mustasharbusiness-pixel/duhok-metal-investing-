@@ -124,7 +124,14 @@ const opTypes = [
   ['bank_hedging', 'Bank hedging'],
 ] as const
 
-const OZ_PER_LOT = 5000 // 0.01 lot = 50 oz
+// XAG: 1.0 lot = 5,000 oz (0.01 = 50 oz); XAU: 1.0 lot = 100 oz (0.01 = 1 oz).
+const ozPerLot = (assetCode: string) => (assetCode === 'XAU' ? 100 : assetCode === 'XAG' ? 5000 : 0)
+const lotHint = (assetCode: string) =>
+  assetCode === 'XAU'
+    ? 'XAU gold: 1.0 lot = 100 oz (0.01 = 1 oz)'
+    : assetCode === 'XAG'
+      ? 'XAG silver: 1.0 lot = 5,000 oz (0.01 = 50 oz)'
+      : 'Select XAU or XAG for hedging'
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
 
@@ -138,8 +145,9 @@ function calcLeg(args: {
   brokerClose: number
   localComm: number
   brokerComm: number
+  ozPerLot: number
 }) {
-  const ounces = args.lots * OZ_PER_LOT
+  const ounces = args.lots * args.ozPerLot
   const physical = r2(
     (args.short ? args.localEntry - args.localClose : args.localClose - args.localEntry) * args.qtyKg,
   )
@@ -150,6 +158,7 @@ function calcLeg(args: {
   const commissions = r2(args.localComm + args.brokerComm)
   return {
     ounces,
+    ozPerLot: args.ozPerLot,
     equivalentKg: r2(ounces / 32.1507466),
     physical,
     hedge,
@@ -257,7 +266,7 @@ function Breakdown({ calc, expenses }: { calc: ReturnType<typeof calcLeg>; expen
         </p>
       </div>
       <div>
-        <span className="text-slate-400">Broker hedge ({calc.ounces} oz)</span>
+        <span className="text-slate-400">Broker hedge ({calc.ounces} oz @ {calc.ozPerLot} oz/lot)</span>
         <p className={`text-sm font-semibold tabular-nums ${calc.hedge >= 0 ? 'text-green-400' : 'text-red-400'}`}>
           {usd(calc.hedge)} USD
         </p>
@@ -283,10 +292,11 @@ function calcBank(args: {
   swapUsd: number
   localCommissionUsd: number
   brokerCommissionUsd: number
+  ozPerLot: number
 }) {
   const commissions = r2(args.localCommissionUsd + args.brokerCommissionUsd)
   return {
-    ounces: r2(args.brokerLots * OZ_PER_LOT),
+    ounces: r2(args.brokerLots * args.ozPerLot),
     beforeCommissions: r2(args.buySellProfitUsd + args.swapUsd),
     commissions,
     netProfit: r2(args.buySellProfitUsd + args.swapUsd - commissions),
@@ -410,8 +420,9 @@ export default function AdminOperationsPage() {
         brokerClose: num(legs.brokerClosePriceUsdPerOz),
         localComm: num(legs.localCommissionUsd),
         brokerComm: num(legs.brokerCommissionUsd),
+        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
       }),
-    [legs],
+    [legs, selected, assetCode],
   )
   const tranchePreview = useMemo(
     () =>
@@ -425,8 +436,9 @@ export default function AdminOperationsPage() {
         brokerClose: num(tranche.brokerClosePriceUsdPerOz),
         localComm: num(tranche.localCommissionUsd),
         brokerComm: num(tranche.brokerCommissionUsd),
+        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
       }),
-    [tranche, isPremium],
+    [tranche, isPremium, selected, assetCode],
   )
   const bankPreview = useMemo(
     () =>
@@ -437,8 +449,9 @@ export default function AdminOperationsPage() {
         swapUsd: num(bank.swapUsd),
         localCommissionUsd: num(bank.localCommissionUsd),
         brokerCommissionUsd: num(bank.brokerCommissionUsd),
+        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
       }),
-    [bank],
+    [bank, selected, assetCode],
   )
   const bankTranchePreview = useMemo(
     () =>
@@ -449,8 +462,9 @@ export default function AdminOperationsPage() {
         swapUsd: num(bankTranche.swapUsd),
         localCommissionUsd: num(bankTranche.localCommissionUsd),
         brokerCommissionUsd: num(bankTranche.brokerCommissionUsd),
+        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
       }),
-    [bankTranche],
+    [bankTranche, selected, assetCode],
   )
   const closedKg = r2(partials.reduce((s, p) => s + Number(p.details?.closedQuantityKg ?? 0), 0))
   const closedLots = r2(partials.reduce((s, p) => s + Number(p.details?.closedBrokerLots ?? 0), 0))
@@ -831,7 +845,7 @@ export default function AdminOperationsPage() {
         ['Physical quantity', `${Number(tl.physicalQuantityKg ?? 0)} kg`],
         ['Local entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
         ['Local closing price', `${usd(Number(tl.localClosingPriceUsdPerKg ?? 0))} USD/kg`],
-        ['Broker lots / ounces', `${Number(tl.brokerLots ?? 0)} lots / ${Number(tl.hedgeOunces ?? 0)} oz`],
+        ['Broker lots / ounces', `${Number(tl.brokerLots ?? 0)} lots / ${Number(tl.hedgeOunces ?? 0)} oz (${Number(tl.ozPerLot ?? ozPerLot(o.asset_code))} oz/lot)`],
         ['Broker entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
         ['Broker closing price', `${usd(Number(tl.brokerClosePriceUsdPerOz ?? 0))} USD/oz`],
         ['Local physical result', `${usd(Number(tl.physicalResultUsd ?? 0))} USD`],
@@ -853,7 +867,7 @@ export default function AdminOperationsPage() {
           ['Swap-paying broker', String(bh.swapBroker || '-')],
           ['Buy / sell profit', `${usd(Number(bh.buySellProfitUsd ?? 0))} USD`],
           ['Capital used', `${usd(Number(bh.capitalUsedUsd ?? 0))} USD`],
-          ['Broker lots / ounces', `${Number(bh.brokerLots ?? 0)} lots / ${Number(bh.hedgeOunces ?? 0)} oz`],
+          ['Broker lots / ounces', `${Number(bh.brokerLots ?? 0)} lots / ${Number(bh.hedgeOunces ?? 0)} oz (${Number(bh.ozPerLot ?? ozPerLot(o.asset_code))} oz/lot)`],
           ['Global swap (regardless of long/short)', `${usd(Number(bh.swapUsd ?? 0))} USD`],
           ['Office / local commission', `${usd(Number(bh.localCommissionUsd ?? 0))} USD`],
           ['Broker commission', `${usd(Number(bh.brokerCommissionUsd ?? 0))} USD`],
@@ -937,7 +951,8 @@ export default function AdminOperationsPage() {
         </button>
         <h1 className="text-3xl font-bold text-[#d4b46a]">Operations management</h1>
         <p className="mt-2 text-slate-400">
-          Premium: sell local physical + buy broker hedge (0.01 lot = 50 oz, 1 lot = 5,000 oz). Discount: the reverse.
+          Premium: sell local physical + buy broker hedge; Discount: the reverse. Same formula for gold and silver:
+          XAG 1.0 lot = 5,000 oz (0.01 = 50 oz), XAU 1.0 lot = 100 oz (0.01 = 1 oz).
           Bank hedging: free-swap broker + global-swap broker regardless of long/short; net = buy/sell profit + global swap - commissions - extra expenses.
           Every operation and tranche can be exported as a PDF transaction document.
         </p>
@@ -968,6 +983,7 @@ export default function AdminOperationsPage() {
             <input className={field} type="number" min="0.000001" step="any" placeholder="Valuation price USD per unit" value={valuationPrice} onChange={(e) => setValuationPrice(e.target.value)} required />
             <input className={field} placeholder="Valuation basis" value={valuationBasis} onChange={(e) => setValuationBasis(e.target.value)} />
             <button className={`${btn} md:col-span-2`} disabled={busy || !activeAssets.length}>Create draft</button>
+            <p className="text-xs text-[#d4b46a] md:col-span-2">{lotHint(assetCode)}</p>
           </form>
           <p className="mt-2 text-xs text-slate-500">
             Starting an operation snapshots eligible capital of active investors in the selected asset. Later deposits do not join that operation.
@@ -1068,7 +1084,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0" step="any" value={legs.localClosingPriceUsdPerKg} onChange={(e) => setLegs({ ...legs, localClosingPriceUsdPerKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>Broker lots (0.01 = 50 oz; 1 = 5,000 oz)</label>
+                    <label className={label}>Broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
                     <input className={field} type="number" min="0" step="0.01" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} />
                   </div>
                   <div>
@@ -1125,7 +1141,7 @@ export default function AdminOperationsPage() {
                     <input className={field} placeholder="e.g. Bank B (swap)" value={bank.swapBroker} onChange={(e) => setBank({ ...bank, swapBroker: e.target.value })} />
                   </div>
                   <div>
-                    <label className={label}>Broker lots (0.01 = 50 oz; 1 = 5,000 oz)</label>
+                    <label className={label}>Broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
                     <input className={field} type="number" min="0" step="0.01" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
                   </div>
                   <div>
@@ -1206,7 +1222,7 @@ export default function AdminOperationsPage() {
                 {isBank ? (
                   <form onSubmit={recordPartial} className="mt-3 grid gap-3 sm:grid-cols-3">
                     <div>
-                      <label className={label}>Closed broker lots (0.01 = 50 oz)</label>
+                      <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
                       <input className={field} type="number" min="0" step="0.01" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
                     </div>
                     <div>
@@ -1244,7 +1260,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>Closed broker lots (0.01 = 50 oz)</label>
+                    <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
                     <input className={field} type="number" min="0" step="0.01" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                   </div>
                   <div>

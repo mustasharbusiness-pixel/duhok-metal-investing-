@@ -287,6 +287,20 @@ begin
 end;
 $$;
 
+-- Broker lot sizing by metal: gold 1.0 lot = 100 oz (0.01 = 1 oz),
+-- silver 1.0 lot = 5,000 oz (0.01 = 50 oz).
+create or replace function public.oz_per_lot(p_asset_code text)
+returns numeric
+language sql
+immutable
+as $$
+  select case p_asset_code
+    when 'XAU' then 100::numeric
+    when 'XAG' then 5000::numeric
+    else null::numeric
+  end;
+$$;
+
 -- Every new auth user gets an investor profile; role from client metadata is ignored.
 create or replace function public.handle_new_auth_user()
 returns trigger
@@ -1538,6 +1552,7 @@ declare
   v_before numeric;
   v_commissions numeric;
   v_net_after numeric;
+  v_oz_per_lot numeric;
   v_details jsonb;
 begin
   if not public.is_admin() then
@@ -1581,12 +1596,16 @@ begin
     raise exception 'Premium requires a long (buy) broker hedge; discount requires a short (sell) broker hedge.';
   end if;
   v_hedge_dir := case when v_short then 'long' else 'short' end;
+  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
+  if v_oz_per_lot is null then
+    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  end if;
   v_physical := round(
     (case when v_short then v_local_entry - v_local_close else v_local_close - v_local_entry end) * v_qty, 2
   );
   v_hedge := round(
     (case when v_hedge_dir = 'long' then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end)
-    * (v_lots * 5000), 2
+    * (v_lots * v_oz_per_lot), 2
   );
   v_before := v_physical + v_hedge;
   v_commissions := round(v_local_comm + v_broker_comm, 2);
@@ -1598,8 +1617,9 @@ begin
     'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
     'effectiveHedgeDirection', v_hedge_dir,
-    'hedgeOunces', v_lots * 5000,
-    'equivalentKg', round(v_lots * 5000 / 32.1507466, 4),
+    'ozPerLot', v_oz_per_lot,
+    'hedgeOunces', v_lots * v_oz_per_lot,
+    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4),
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
     'beforeCommissionsUsd', v_before,
@@ -1717,6 +1737,7 @@ declare
   v_swap numeric;
   v_commissions numeric;
   v_net numeric;
+  v_oz_per_lot numeric;
   v_result jsonb;
 begin
   if not public.is_admin() then
@@ -1750,6 +1771,10 @@ begin
   if v_buy_sell is null or v_capital < 0 or v_lots < 0 or v_commissions < 0 then
     raise exception 'Invalid bank hedging profit, capital, lots or commissions.';
   end if;
+  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
+  if v_oz_per_lot is null then
+    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  end if;
 
   v_net := round(v_buy_sell + v_swap - v_commissions, 2);
 
@@ -1759,7 +1784,8 @@ begin
     'buySellProfitUsd', v_buy_sell,
     'capitalUsedUsd', v_capital,
     'brokerLots', v_lots,
-    'hedgeOunces', v_lots * 5000,
+    'ozPerLot', v_oz_per_lot,
+    'hedgeOunces', v_lots * v_oz_per_lot,
     'swapUsd', v_swap,
     'swapBasis', 'global_regardless_of_position',
     'totalCommissionsUsd', v_commissions,
@@ -1806,6 +1832,7 @@ declare
   v_buy_sell numeric;
   v_swap numeric;
   v_capital numeric;
+  v_oz_per_lot numeric;
   v_details jsonb;
   v_id uuid;
 begin
@@ -1828,6 +1855,11 @@ begin
     from public.operation_partial_closings where operation_id = v_op.id;
   if v_tranche > 20 then
     raise exception 'Maximum of 20 partial closing tranches reached.';
+  end if;
+
+  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
+  if v_oz_per_lot is null then
+    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
   end if;
 
   -- Bank hedging tranches use buy/sell profit + global swap, not kg/local prices.
@@ -1855,7 +1887,8 @@ begin
       'buySellProfitUsd', v_buy_sell,
       'capitalUsedUsd', v_capital,
       'closedBrokerLots', v_lots,
-      'hedgeOunces', v_lots * 5000,
+      'ozPerLot', v_oz_per_lot,
+      'hedgeOunces', v_lots * v_oz_per_lot,
       'swapUsd', v_swap,
       'swapBasis', 'global_regardless_of_position',
       'beforeCommissionsUsd', round(v_buy_sell + v_swap, 2),
@@ -1931,7 +1964,7 @@ begin
     (case when v_short
       then (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric - (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric
       else (p_legs ->> 'brokerEntryPriceUsdPerOz')::numeric - (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric
-     end) * (v_lots * 5000), 2
+     end) * (v_lots * v_oz_per_lot), 2
   );
   v_commissions := round(
     coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0)
@@ -1942,13 +1975,14 @@ begin
   v_details := p_legs || jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
     'effectiveHedgeDirection', case when v_short then 'long' else 'short' end,
+    'ozPerLot', v_oz_per_lot,
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
     'beforeCommissionsUsd', round(v_physical + v_hedge, 2),
     'totalCommissionsUsd', v_commissions,
     'netAfterCommissionsUsd', v_net_after,
-    'hedgeOunces', v_lots * 5000,
-    'equivalentKg', round(v_lots * 5000 / 32.1507466, 4)
+    'hedgeOunces', v_lots * v_oz_per_lot,
+    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4)
   );
 
   insert into public.operation_partial_closings (
@@ -1982,6 +2016,9 @@ revoke all on function public.is_admin() from public;
 grant execute on function public.is_admin() to anon, authenticated, service_role;
 revoke all on function public.is_active_investor() from public;
 grant execute on function public.is_active_investor() to anon, authenticated, service_role;
+
+revoke all on function public.oz_per_lot(text) from public, anon;
+grant execute on function public.oz_per_lot(text) to authenticated, service_role;
 
 -- Audit writes happen inside the SECURITY DEFINER RPCs below; clients cannot forge logs.
 revoke all on function public.write_audit_log(text, text, uuid, text, text, jsonb) from public, anon, authenticated;
