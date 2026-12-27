@@ -1,19 +1,24 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useRoleGuard } from '@/lib/useRoleGuard'
 
 type Asset = {
   code: string
   name: string
   unit: string
+  short_unit: string
+  purpose: string
+  decimals: number
   is_active: boolean
   created_at?: string
 }
 
 export default function AdminAssetsPage() {
   const router = useRouter()
+  const { session, loading: authLoading } = useRoleGuard('admin')
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -22,30 +27,14 @@ export default function AdminAssetsPage() {
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [unit, setUnit] = useState('')
+  const [shortUnit, setShortUnit] = useState('')
+  const [purpose, setPurpose] = useState('')
+  const [decimals, setDecimals] = useState('2')
 
   const loadAssets = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      router.replace('/')
-      return
-    }
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, is_active')
-      .eq('id', user.id)
-      .single()
-
-    if (profile?.role !== 'admin' || profile?.is_active !== true) {
-      router.replace('/')
-      return
-    }
-
     const { data, error: queryError } = await supabase
       .from('assets')
-      .select('code, name, unit, is_active, created_at')
+      .select('code, name, unit, short_unit, purpose, decimals, is_active, created_at')
       .order('code')
 
     if (queryError) {
@@ -55,24 +44,13 @@ export default function AdminAssetsPage() {
       setError('')
     }
     setLoading(false)
-  }, [router])
+  }, [])
 
   useEffect(() => {
-    let active = true
+    if (!authLoading && session) void Promise.resolve().then(() => loadAssets())
+  }, [authLoading, session, loadAssets])
 
-    async function init() {
-      if (!active) return
-      await loadAssets()
-    }
-
-    void init()
-
-    return () => {
-      active = false
-    }
-  }, [router, loadAssets])
-
-  async function addAsset(e: React.FormEvent<HTMLFormElement>) {
+  async function addAsset(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setBusy(true)
     setError('')
@@ -82,6 +60,9 @@ export default function AdminAssetsPage() {
       code: code.trim().toUpperCase(),
       name: name.trim(),
       unit: unit.trim(),
+      short_unit: shortUnit.trim(),
+      purpose: purpose.trim(),
+      decimals: Number(decimals),
       is_active: true,
     })
 
@@ -92,6 +73,9 @@ export default function AdminAssetsPage() {
       setCode('')
       setName('')
       setUnit('')
+      setShortUnit('')
+      setPurpose('')
+      setDecimals('2')
       await loadAssets()
     }
     setBusy(false)
@@ -114,6 +98,10 @@ export default function AdminAssetsPage() {
       await loadAssets()
     }
     setBusy(false)
+  }
+
+  if (loading || authLoading) {
+    return <main className="min-h-screen bg-[#071426] p-8 text-white">Loading assets...</main>
   }
 
   return (
@@ -147,9 +135,32 @@ export default function AdminAssetsPage() {
           />
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-            placeholder="Unit (e.g. grams)"
+            placeholder="Unit (e.g. Gram)"
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
+            required
+          />
+          <input
+            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+            placeholder="Short unit (e.g. g)"
+            value={shortUnit}
+            onChange={(e) => setShortUnit(e.target.value)}
+            required
+          />
+          <input
+            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+            placeholder="Purpose (optional)"
+            value={purpose}
+            onChange={(e) => setPurpose(e.target.value)}
+          />
+          <input
+            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+            type="number"
+            min="0"
+            max="8"
+            placeholder="Decimals"
+            value={decimals}
+            onChange={(e) => setDecimals(e.target.value)}
             required
           />
           <button
@@ -163,48 +174,50 @@ export default function AdminAssetsPage() {
       </section>
 
       <div className="mt-8 overflow-x-auto rounded-xl border border-slate-700">
-        {loading ? (
-          <p className="p-6 text-slate-400">Loading assets...</p>
-        ) : (
-          <table className="w-full min-w-[600px] text-left text-sm">
-            <thead className="bg-[#10243b] text-[#d4b46a]">
-              <tr>
-                <th className="p-4">Code</th>
-                <th className="p-4">Name</th>
-                <th className="p-4">Unit</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Action</th>
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="bg-[#10243b] text-[#d4b46a]">
+            <tr>
+              <th className="p-4">Code</th>
+              <th className="p-4">Name</th>
+              <th className="p-4">Unit</th>
+              <th className="p-4">Short</th>
+              <th className="p-4">Decimals</th>
+              <th className="p-4">Purpose</th>
+              <th className="p-4">Status</th>
+              <th className="p-4">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {assets.map((asset) => (
+              <tr key={asset.code} className="border-t border-slate-700">
+                <td className="p-4 font-semibold">{asset.code}</td>
+                <td className="p-4">{asset.name}</td>
+                <td className="p-4">{asset.unit}</td>
+                <td className="p-4">{asset.short_unit}</td>
+                <td className="p-4">{asset.decimals}</td>
+                <td className="p-4 text-slate-400">{asset.purpose || '-'}</td>
+                <td className="p-4">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs ${
+                      asset.is_active ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'
+                    }`}
+                  >
+                    {asset.is_active ? 'Active' : 'Inactive'}
+                  </span>
+                </td>
+                <td className="p-4">
+                  <button
+                    disabled={busy}
+                    onClick={() => toggleActive(asset)}
+                    className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-[#d4b46a] disabled:opacity-50"
+                  >
+                    {asset.is_active ? 'Deactivate' : 'Activate'}
+                  </button>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {assets.map((asset) => (
-                <tr key={asset.code} className="border-t border-slate-700">
-                  <td className="p-4 font-semibold">{asset.code}</td>
-                  <td className="p-4">{asset.name}</td>
-                  <td className="p-4">{asset.unit}</td>
-                  <td className="p-4">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs ${
-                        asset.is_active ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'
-                      }`}
-                    >
-                      {asset.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="p-4">
-                    <button
-                      disabled={busy}
-                      onClick={() => toggleActive(asset)}
-                      className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-[#d4b46a] disabled:opacity-50"
-                    >
-                      {asset.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+            ))}
+          </tbody>
+        </table>
       </div>
     </main>
   )
