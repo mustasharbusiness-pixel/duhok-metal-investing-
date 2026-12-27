@@ -355,6 +355,50 @@ function trancheRow(p: PartialClosing, isBank: boolean): (string | number)[] {
   ]
 }
 
+function investorName(s: Snapshot) {
+  return s.profiles?.[0]?.full_name?.trim() || s.profiles?.[0]?.email || s.investor_id
+}
+
+function investorShareRows(
+  rows: Snapshot[],
+  thisClosingUsd: number,
+  cumulativeNetUsd: number,
+): (string | number)[][] {
+  const total = rows.reduce((sum, s) => sum + Number(s.eligible_value_usd || 0), 0)
+  let allocatedThis = 0
+  let allocatedCum = 0
+  return rows.map((s, index) => {
+    const share = total > 0 ? Number(s.eligible_value_usd || 0) / total : 0
+    const isLast = index === rows.length - 1
+    const partThis = isLast ? r2(thisClosingUsd - allocatedThis) : r2(thisClosingUsd * share)
+    const partCum = isLast ? r2(cumulativeNetUsd - allocatedCum) : r2(cumulativeNetUsd * share)
+    allocatedThis = r2(allocatedThis + partThis)
+    allocatedCum = r2(allocatedCum + partCum)
+    return [
+      investorName(s),
+      s.profiles?.[0]?.email || '-',
+      `${Number(s.eligible_balance).toLocaleString('en-US')} ${s.asset_code}`,
+      usd(Number(s.eligible_value_usd || 0)),
+      `${(share * 100).toFixed(2)}%`,
+      partThis,
+      partCum,
+    ]
+  })
+}
+
+const INVESTOR_SHARE_COLUMNS = [
+  'Investor',
+  'Email',
+  'Eligible capital',
+  'Eligible value USD',
+  'Share %',
+  'This closing USD',
+  'Cumulative net USD',
+]
+
+const POLICY_NOTE =
+  'Investor shares follow the Start & snapshot policy: eligible capital of each active investor in the operation asset at start, valued at the operation USD valuation price. Deposits or withdrawals after start do not change this operation\'s shares.'
+
 export default function AdminOperationsPage() {
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
@@ -492,8 +536,10 @@ export default function AdminOperationsPage() {
         .order('created_at', { ascending: false }),
     ])
     if (a.error || o.error) throw a.error || o.error
+    const rows = (o.data as Operation[]) || []
     setAssets((a.data as Asset[]) || [])
-    setOperations((o.data as Operation[]) || [])
+    setOperations(rows)
+    return rows
   }, [])
 
   useEffect(() => {
@@ -645,13 +691,25 @@ export default function AdminOperationsPage() {
   async function saveTradeLegs(e: FormEvent) {
     e.preventDefault()
     if (!selected) return
-    await run(async () => {
-      const { error: rpcError } = await supabase.rpc('save_operation_trade_legs', {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const { data: saved, error: rpcError } = await supabase.rpc('save_operation_trade_legs', {
         p_operation_id: selected.id,
         p_legs: legPayload(legs),
       })
       if (rpcError) throw rpcError
-    }, 'Entry data saved — now record partial or full closings with closing prices.')
+      const rows = await refresh()
+      if (selectedId) await loadDetails(selectedId)
+      const fresh = rows.find((o) => o.id === selected.id) || { ...selected, trade_legs: saved }
+      entryPdf(fresh)
+      setMessage('Entry data recorded and PDF exported — now record partial or full closings.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Action failed')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function saveJewelry(e: FormEvent) {
@@ -784,6 +842,80 @@ export default function AdminOperationsPage() {
     }, 'Profit/loss allocations posted to investor accounts.')
   }
 
+  function entryPdf(o: Operation) {
+    const tl = o.trade_legs
+    if (!tl) return
+    const isPremiumOp = Boolean(tl.short ?? o.operation_type !== 'local_purchase_comex')
+    const ozPer = Number(tl.ozPerLot ?? ozPerLot(o.asset_code))
+    const lots = Number(tl.brokerLots ?? 0)
+    const shares = snapshots.reduce((sum, s) => sum + Number(s.eligible_value_usd || 0), 0)
+
+    const sections: PdfSection[] = [
+      {
+        title: 'Operation record & Phase 1 entry details',
+        columns: ['Field', 'Value'],
+        rows: [
+          ['Operation number', `#${o.operation_number}`],
+          ['Operation name', o.title],
+          ['Created date', day(o.created_at)],
+          ['Start / snapshot date', o.started_at ? day(o.started_at) : '-'],
+          ['Strategy', isPremiumOp ? 'Premium (sell local physical / buy broker hedge)' : 'Discount (buy local physical / sell broker hedge)'],
+          ['Asset', o.asset_code],
+          ['Asset quantity', `${Number(tl.physicalQuantityKg ?? o.quantity_used).toLocaleString('en-US')} kg`],
+          [isPremiumOp ? 'Local sell entry price' : 'Local buy entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+          [isPremiumOp ? 'Broker buy entry price' : 'Broker sell entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
+          ['Broker lot size / hedge', `${lots} lots / ${Number(tl.hedgeOunces ?? r2(lots * ozPer)).toLocaleString('en-US')} oz (${ozPer} oz/lot)`],
+          ['Valuation price', `${usd(o.valuation_price_usd)} USD/${o.asset_code}`],
+          ['Eligible capital / value', `${Number(o.total_eligible_balance).toLocaleString('en-US')} ${o.asset_code} / ${usd(shares)} USD`],
+          ['Extra expenses so far', `${usd(o.total_expenses_usd)} USD`],
+          ['Status', o.status],
+        ],
+        notes: [
+          'Phase 1 entry record. Closing prices, commissions and each investor\'s profit share are exported with every partial or full closing.',
+          POLICY_NOTE,
+        ],
+      },
+    ]
+
+    if (snapshots.length) {
+      sections.push({
+        title: 'Participating investors (according to start snapshot policy)',
+        columns: ['Investor', 'Email', 'Eligible capital', 'Valuation USD', 'Eligible value USD', 'Share %'],
+        rows: snapshots.map((s) => [
+          investorName(s),
+          s.profiles?.[0]?.email || '-',
+          `${Number(s.eligible_balance).toLocaleString('en-US')} ${s.asset_code}`,
+          usd(s.valuation_price_usd),
+          usd(s.eligible_value_usd),
+          `${(shares > 0 ? (Number(s.eligible_value_usd || 0) / shares) * 100 : 0).toFixed(2)}%`,
+        ]),
+      })
+    } else {
+      sections.push({
+        title: 'Participating investors',
+        columns: ['Notice'],
+        rows: [['No eligible investor capital was captured in the start snapshot for this operation.']],
+        notes: ['Add investors and approve a deposit in the operation asset before Start & snapshot; profit cannot be allocated without a positive snapshot.'],
+      })
+    }
+
+    void downloadPdf({
+      filename: `dmex-operation-${o.operation_number}-entry.pdf`,
+      title: `Operation Entry Record - #${o.operation_number}`,
+      subtitle: `DMEX - ${o.title} | Created ${day(o.created_at)}`,
+      meta: [
+        ['Operation ID', o.id],
+        ['Operation number', `#${o.operation_number}`],
+        ['Name', o.title],
+        ['Created date', day(o.created_at)],
+        ['Start date', o.started_at ? day(o.started_at) : '-'],
+        ['Strategy', strategyLabel(o.operation_type)],
+        ['Asset', o.asset_code],
+      ],
+      sections,
+    })
+  }
+
   function tranchePdf(p: PartialClosing, expenseOverride?: number) {
     if (!selected) return
     const d = p.details || {}
@@ -791,19 +923,54 @@ export default function AdminOperationsPage() {
     const isPremiumTranche = d.short != null ? Boolean(d.short) : selected.operation_type !== 'local_purchase_comex'
     const isFull = d.closingType === 'full'
     const expenses = expenseOverride ?? Number(selected.total_expenses_usd)
-    const sections: PdfSection[] = []
-    const meta: [string, string][] = [
-      ['Operation ID', selected.id],
-      ['Tranche ID', p.id],
-      ['Recorded', new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-      ['Strategy', strategyLabel(selected.operation_type)],
-      ['Asset', selected.asset_code],
-      ['Closing type', isBankTranche ? 'Tranche' : isFull ? 'Full closing' : 'Partial closing'],
+    const index = partials.findIndex((x) => x.id === p.id)
+    const upTo = index >= 0 ? partials.slice(0, index + 1) : [...partials, p]
+    const cumulativeGross = r2(upTo.reduce((sum, x) => sum + Number(x.net_after_commissions_usd || 0), 0))
+    const entryKg = Number(selected.trade_legs?.physicalQuantityKg ?? selected.quantity_used)
+    const entryLots = Number(selected.trade_legs?.brokerLots ?? d.brokerLots ?? 0)
+    const closedKg = r2(upTo.reduce((sum, x) => sum + Number(x.details?.closedQuantityKg ?? 0), 0))
+    const closedLots = r2(upTo.reduce((sum, x) => sum + Number(x.details?.closedBrokerLots ?? 0), 0))
+    const isFinalClosing =
+      isFull ||
+      (closedKg >= entryKg - 1e-8 && (isBankTranche || closedLots >= entryLots - 1e-8))
+    const expenseThisClosing = isFinalClosing ? expenses : 0
+    const thisClosingNet = r2(p.net_after_commissions_usd - expenseThisClosing)
+    const cumulativeNet = r2(cumulativeGross - expenses)
+    const tl = selected.trade_legs || {}
+    const ozPer = Number(d.ozPerLot ?? tl.ozPerLot ?? ozPerLot(selected.asset_code))
+
+    const sections: PdfSection[] = [
+      {
+        title: 'Total operation details (through this closing)',
+        columns: ['Field', 'Value'],
+        rows: [
+          ['Operation number / name', `#${selected.operation_number} - ${selected.title}`],
+          ['Created date / start date', `${day(selected.created_at)} / ${selected.started_at ? day(selected.started_at) : '-'}`],
+          ['Strategy', strategyLabel(selected.operation_type)],
+          ['Asset', selected.asset_code],
+          ['Entry asset quantity', `${entryKg.toLocaleString('en-US')} kg`],
+          ...(isBankTranche
+            ? [
+                ['Entry broker lots', `${entryLots} lots (${r2(entryLots * ozPer)} oz)`],
+              ]
+            : [
+                [isPremiumTranche ? 'Local sell entry price' : 'Local buy entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+                [isPremiumTranche ? 'Broker buy entry price' : 'Broker sell entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? d.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
+                ['Broker lot size / hedge', `${entryLots} lots / ${r2(entryLots * ozPer)} oz (${ozPer} oz/lot)`],
+              ]),
+          ['Cumulative closed', isBankTranche ? `${closedLots} lots` : `${closedKg} kg / ${closedLots} lots`],
+          ['Remaining', isBankTranche ? `${r2(Math.max(0, entryLots - closedLots))} lots` : `${r2(Math.max(0, entryKg - closedKg))} kg / ${r2(Math.max(0, entryLots - closedLots))} lots`],
+          ['Total operation extra expenses', `${usd(expenses)} USD`],
+          ['Cumulative gross after commissions', `${usd(cumulativeGross)} USD`],
+          ['Cumulative net after extra expenses', `${usd(cumulativeNet)} USD`],
+        ],
+        notes: ['Operation extra expenses are deducted once from the cumulative operation result, not from every closing.'],
+      },
     ]
 
     if (isBankTranche) {
       sections.push({
-        title: 'Bank hedging closing calculation (global swap)',
+        title: `Bank hedging closing #${p.tranche_number} calculation (global swap)`,
         columns: ['Field', 'Value'],
         rows: [
           ['Broker lots', `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`],
@@ -814,34 +981,18 @@ export default function AdminOperationsPage() {
           ['Broker commission', `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
           ['Total commissions', `${usd(Number(d.totalCommissionsUsd ?? 0))} USD`],
           ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
+          ['Extra expenses deducted this closing', `${usd(expenseThisClosing)} USD`],
+          ['Net profit this closing after expenses', `${usd(thisClosingNet)} USD`],
           ['Note', p.note || '-'],
         ],
         notes: ['The swap is applied globally regardless of long or short position.'],
       })
     } else {
-      const ozPer = Number(d.ozPerLot ?? ozPerLot(selected.asset_code))
       sections.push({
-        title: 'Entry data (saved when the position was opened)',
+        title: isFull ? 'Full closing calculation & P&L' : `Partial closing #${p.tranche_number} calculation & P&L`,
         columns: ['Field', 'Value'],
         rows: [
-          ['Strategy', isPremiumTranche ? 'Premium (sell local / buy hedge)' : 'Discount (buy local / sell hedge)'],
-          ['Entry quantity', `${Number(d.physicalQuantityKg ?? selected.quantity_used)} kg`],
-          [
-            isPremiumTranche ? 'Local selling / entry price' : 'Local buying / entry price',
-            `${usd(Number(d.localEntryPriceUsdPerKg ?? selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} USD/kg`,
-          ],
-          [
-            isPremiumTranche ? 'Broker buying / entry price' : 'Broker selling / entry price',
-            `${usd(Number(d.brokerEntryPriceUsdPerOz ?? selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`,
-          ],
-          ['Broker lots / ounces', `${Number(d.brokerLots ?? 0)} lots / ${Number((Number(d.brokerLots ?? 0) * ozPer).toFixed(2))} oz (${ozPer} oz/lot)`],
-        ],
-      })
-      sections.push({
-        title: isFull ? 'Full closing calculation & P&L' : 'Partial closing calculation & P&L',
-        columns: ['Field', 'Value'],
-        rows: [
-          ['Closed quantity', `${Number(d.closedQuantityKg ?? 0)} kg`],
+          ['Closed quantity (deducted from entry)', `${Number(d.closedQuantityKg ?? 0)} kg`],
           ['Closed broker lots', `${Number(d.closedBrokerLots ?? 0)} lots (${Number(d.hedgeOunces ?? 0)} oz)`],
           [
             isPremiumTranche ? 'Local buying / closing price' : 'Local selling / closing price',
@@ -858,19 +1009,43 @@ export default function AdminOperationsPage() {
           ['Broker commission', `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
           ['Total commissions', `${usd(Number(d.totalCommissionsUsd ?? 0))} USD`],
           ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
-          ['Extra operation expenses', `${usd(expenses)} USD`],
-          ['Net after extra expenses', `${usd(p.net_after_commissions_usd - expenses)} USD`],
+          ['Extra expenses deducted this closing', `${usd(expenseThisClosing)} USD`],
+          ['Net profit this closing after expenses', `${usd(thisClosingNet)} USD`],
           ['Note', p.note || '-'],
         ],
         notes: ['Calculated from the saved entry prices and the closing data entered for this transaction.'],
       })
     }
 
+    sections.push({
+      title: 'Investor profit shares (according to start snapshot policy)',
+      columns: INVESTOR_SHARE_COLUMNS,
+      rows: snapshots.length
+        ? investorShareRows(snapshots, thisClosingNet, cumulativeNet)
+        : [['No eligible investors in start snapshot', '-', '-', '-', '0.00%', 0, 0]],
+      notes: [
+        POLICY_NOTE,
+        'This closing USD is this transaction\'s net profit share; cumulative net USD is the investor\'s share of all closings so far minus operation extra expenses (deducted once on the final closing).',
+        ...(snapshots.length ? [] : ['Add investors and approve a deposit in the operation asset before Start & snapshot to enable profit allocation.']),
+      ],
+    })
+
     void downloadPdf({
       filename: `dmex-operation-${selected.operation_number}-${isBankTranche ? 'tranche' : isFull ? 'full-closing' : 'partial-closing'}-${p.tranche_number}.pdf`,
       title: `${isFull ? 'Full Closing Report' : isBankTranche ? `Tranche #${p.tranche_number}` : `Partial Closing Report #${p.tranche_number}`}`,
-      subtitle: `DMEX - Operation #${selected.operation_number}: ${selected.title}`,
-      meta,
+      subtitle: `DMEX - Operation #${selected.operation_number}: ${selected.title} | Created ${day(selected.created_at)}`,
+      meta: [
+        ['Operation ID', selected.id],
+        ['Operation number', `#${selected.operation_number}`],
+        ['Operation name', selected.title],
+        ['Created date', day(selected.created_at)],
+        ['Start date', selected.started_at ? day(selected.started_at) : '-'],
+        ['Tranche ID', p.id],
+        ['Recorded', new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        ['Strategy', strategyLabel(selected.operation_type)],
+        ['Asset', selected.asset_code],
+        ['Closing type', isBankTranche ? 'Tranche' : isFull ? 'Full closing' : 'Partial closing'],
+      ],
       sections,
     })
   }
@@ -956,16 +1131,12 @@ export default function AdminOperationsPage() {
     }
 
     if (snapshots.length) {
+      const finalNet = o.net_result_usd ?? 0
       sections.push({
-        title: 'Start balance snapshots',
-        columns: ['Investor', 'Asset', 'Eligible balance', 'Valuation USD', 'Eligible value USD'],
-        rows: snapshots.map((s) => [
-          s.profiles?.[0]?.full_name || s.profiles?.[0]?.email || s.investor_id,
-          s.asset_code,
-          String(s.eligible_balance),
-          usd(s.valuation_price_usd),
-          usd(s.eligible_value_usd),
-        ]),
+        title: 'Investor profit shares (according to start snapshot policy)',
+        columns: INVESTOR_SHARE_COLUMNS,
+        rows: investorShareRows(snapshots, finalNet, finalNet),
+        notes: [POLICY_NOTE],
       })
     }
 
@@ -1082,6 +1253,7 @@ export default function AdminOperationsPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-full border border-[#c5a45e]/40 px-3 py-1 text-sm capitalize">{selected.status}</span>
+                {entrySaved && <button className={secondaryBtn} onClick={() => entryPdf(selected)}>Export entry PDF</button>}
                 <button className={secondaryBtn} onClick={() => operationPdf(selected)}>Export transaction PDF</button>
                 {selected.status === 'draft' && (
                   <button className={secondaryBtn} disabled={busy} onClick={markPlanned}>Mark planned</button>
@@ -1130,8 +1302,10 @@ export default function AdminOperationsPage() {
                       Step 1 — Entry data ({isPremium ? 'Premium: sell local physical, buy broker hedge' : 'Discount: buy local physical, sell broker hedge'})
                     </h3>
                     <p className="text-xs text-slate-400">
-                      Enter the local entry price, broker entry price, asset quantity and broker lot size when the position opens.
-                      Closing prices, commissions and P&amp;L are entered with each partial or full closing below.
+                      Record the local {isPremium ? 'sell' : 'buy'} entry price, broker {isPremium ? 'buy' : 'sell'} entry price,
+                      asset quantity and broker lot size when the position opens. Saving exports an entry record PDF with the
+                      operation number, name, date and participating investors; closing prices, commissions and profit shares
+                      are exported with each partial or full closing below.
                     </p>
                   </div>
                   {entryLocked && <span className="rounded border border-amber-500/40 px-2 py-1 text-xs text-amber-300">Entry locked (closings recorded)</span>}
