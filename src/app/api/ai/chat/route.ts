@@ -32,7 +32,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invalid session.' }, { status: 401 })
   }
 
-  const { data: profile } = await authClient
+  // auth.getUser(token) validates the JWT but does not set the Authorization
+  // header on PostgREST reads, so use a client bound to the caller's token.
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authorization } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: profile } = await userClient
     .from('profiles')
     .select('role, is_active')
     .eq('id', user.id)

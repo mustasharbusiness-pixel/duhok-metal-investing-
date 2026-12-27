@@ -38,8 +38,14 @@ export async function POST(request: Request) {
 
     // Check role through the caller's JWT (RLS); service_role intentionally has
     // no table grants on the production project and is used only for Auth Admin.
+    // A separate client with the caller's Authorization header is required:
+    // auth.getUser(token) alone does not authenticate PostgREST requests.
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
     const { data: profile, error: profileError } =
-      await authClient
+      await userClient
         .from('profiles')
         .select('role, is_active')
         .eq('id', user.id)
