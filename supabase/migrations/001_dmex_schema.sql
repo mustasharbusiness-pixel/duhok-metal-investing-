@@ -1320,6 +1320,140 @@ begin
 end;
 $$;
 
+-- One-step Phase 1: create the Premium/Discount operation (name, generated number,
+-- date), snapshot active investors' eligible capital, and save the entry details
+-- in a single atomic action so the UI can present a clean two-step workflow.
+create or replace function public.create_and_record_operation(
+  p_title text,
+  p_operation_type text,
+  p_asset_code text,
+  p_quantity numeric,
+  p_local_entry numeric,
+  p_broker_entry numeric,
+  p_lots numeric,
+  p_description text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_number integer;
+  v_short boolean;
+  v_hedge_dir text;
+  v_oz_per_lot numeric;
+  v_lot_step numeric;
+  v_snapshot_count integer;
+  v_details jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'Only an active administrator can record operations.';
+  end if;
+  if p_title is null or length(btrim(p_title)) = 0 then
+    raise exception 'Operation name is required.';
+  end if;
+  if p_operation_type not in ('local_sale_comex', 'local_purchase_comex') then
+    raise exception 'This wizard records Premium (local_sale_comex) or Discount (local_purchase_comex) operations.';
+  end if;
+  if p_asset_code not in ('XAU', 'XAG')
+     or not exists (select 1 from public.assets where code = p_asset_code and is_active = true) then
+    raise exception 'Select XAU (gold) or XAG (silver) for Premium/Discount operations.';
+  end if;
+  if p_quantity is null or p_quantity <= 0
+     or p_local_entry is null or p_local_entry <= 0
+     or p_broker_entry is null or p_broker_entry < 0
+     or p_lots is null or p_lots <= 0 then
+    raise exception 'Enter a positive quantity, local entry price, broker lot size and a non-negative broker entry price.';
+  end if;
+
+  v_short := p_operation_type = 'local_sale_comex';
+  v_hedge_dir := case when v_short then 'long' else 'short' end;
+  v_oz_per_lot := public.oz_per_lot(p_asset_code);
+  v_lot_step := public.lot_step(p_asset_code);
+  if p_lots < v_lot_step
+     or abs(p_lots / v_lot_step - round(p_lots / v_lot_step)) > 1e-6 then
+    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
+      p_asset_code, v_lot_step, v_lot_step;
+  end if;
+
+  -- Phase 1 entry details; local entry price also serves as the USD unit valuation price.
+  v_details := jsonb_build_object(
+    'strategy', case when v_short then 'premium' else 'discount' end,
+    'physicalSide', case when v_short then 'sell' else 'buy' end,
+    'hedgeSide', case when v_short then 'buy' else 'sell' end,
+    'short', v_short,
+    'entryPhase', true,
+    'physicalUnit', case when p_asset_code = 'XAU' then 'g' else 'kg' end,
+    'priceUnit', 'USD/' || case when p_asset_code = 'XAU' then 'g' else 'kg' end,
+    'physicalQuantityKg', p_quantity,
+    'localEntryPriceUsdPerKg', p_local_entry,
+    'brokerLots', p_lots,
+    'brokerEntryPriceUsdPerOz', p_broker_entry,
+    'effectiveHedgeDirection', v_hedge_dir,
+    'ozPerLot', v_oz_per_lot,
+    'hedgeOunces', p_lots * v_oz_per_lot,
+    'equivalentKg', round(p_lots * v_oz_per_lot / 32.1507466, 4)
+  );
+
+  insert into public.operations (
+    title, operation_type, description, asset_code, quantity_used,
+    valuation_price_usd, valuation_basis, status, trade_legs,
+    created_by, started_at
+  ) values (
+    btrim(p_title), p_operation_type, nullif(btrim(coalesce(p_description, '')), ''),
+    p_asset_code, p_quantity, p_local_entry, 'Local entry price (' || v_details ->> 'priceUnit' || ')',
+    'active', v_details, auth.uid(), now()
+  )
+  returning id, operation_number into v_id, v_number;
+
+  insert into public.operation_balance_snapshots (
+    operation_id, investor_id, asset_code, eligible_balance,
+    valuation_price_usd, eligible_value_usd, captured_at
+  )
+  select
+    v_id, l.investor_id, l.asset_code,
+    sum(case when l.direction = 'increase' then l.amount else -l.amount end),
+    p_local_entry,
+    round(sum(case when l.direction = 'increase' then l.amount else -l.amount end) * p_local_entry, 2),
+    now()
+  from public.investor_asset_ledger l
+  join public.profiles p on p.id = l.investor_id and p.role = 'investor' and p.is_active = true
+  where l.asset_code = p_asset_code
+    and l.balance_category = 'capital'
+  group by l.investor_id, l.asset_code
+  having sum(case when l.direction = 'increase' then l.amount else -l.amount end) > 0;
+
+  get diagnostics v_snapshot_count = row_count;
+
+  update public.operations
+    set total_eligible_balance = (
+      select coalesce(sum(eligible_balance), 0)
+      from public.operation_balance_snapshots where operation_id = v_id
+    )
+  where id = v_id;
+
+  perform public.write_audit_log(
+    'operation_started', 'operations', v_id,
+    format('Recorded operation #%s "%s" (%s, %s %s)', v_number, btrim(p_title), p_operation_type, p_quantity, v_details ->> 'physicalUnit')
+  );
+  perform public.write_audit_log(
+    'trade_legs_saved', 'operations', v_id,
+    format('Entry saved (%s %s @ %s %s local, %s lots / %s oz @ %s USD/oz broker)',
+      p_quantity, v_details ->> 'physicalUnit', p_local_entry, v_details ->> 'priceUnit',
+      p_lots, p_lots * v_oz_per_lot, p_broker_entry)
+  );
+
+  return jsonb_build_object(
+    'id', v_id,
+    'operation_number', v_number,
+    'snapshotCount', v_snapshot_count,
+    'tradeLegs', v_details
+  );
+end;
+$$;
+
 create or replace function public.start_operation(p_operation_id uuid)
 returns void
 language plpgsql
@@ -2331,6 +2465,9 @@ grant execute on function public.record_fund_receipt(text, numeric, text, text) 
 
 revoke all on function public.record_fund_payment(text, numeric, text, text, text, uuid) from public, anon;
 grant execute on function public.record_fund_payment(text, numeric, text, text, text, uuid) to authenticated, service_role;
+
+revoke all on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text) from public, anon;
+grant execute on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text) to authenticated, service_role;
 
 revoke all on function public.start_operation(uuid) from public, anon;
 grant execute on function public.start_operation(uuid) to authenticated, service_role;

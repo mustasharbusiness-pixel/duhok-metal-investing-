@@ -488,10 +488,14 @@ export default function AdminOperationsPage() {
   const [allocations, setAllocations] = useState<Allocation[]>([])
   const [partials, setPartials] = useState<PartialClosing[]>([])
 
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1)
+  const [closeMode, setCloseMode] = useState<'partial' | 'full'>('partial')
+  const [showMoreTools, setShowMoreTools] = useState(false)
+
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [operationType, setOperationType] = useState<string>(opTypes[0][0])
-  const [assetCode, setAssetCode] = useState('XAU')
+  const [operationType, setOperationType] = useState<string>('local_sale_comex')
+  const [assetCode, setAssetCode] = useState('XAG')
   const [quantity, setQuantity] = useState('')
   const [valuationPrice, setValuationPrice] = useState('')
   const [valuationBasis, setValuationBasis] = useState('admin_recorded')
@@ -512,6 +516,10 @@ export default function AdminOperationsPage() {
   const [message, setMessage] = useState('')
 
   const selected = operations.find((o) => o.id === selectedId) || null
+  const nextOperationNumber = useMemo(
+    () => operations.reduce((max, o) => Math.max(max, Number(o.operation_number || 0)), 0) + 1,
+    [operations],
+  )
   const activeAssets = assets.filter((a) => a.is_active)
   const editable = selected ? ['draft', 'planned', 'active', 'closing'].includes(selected.status) : false
   const isPremium = selected ? selected.operation_type !== 'local_purchase_comex' : legs.short
@@ -727,6 +735,55 @@ export default function AdminOperationsPage() {
       setQuantity('')
       setValuationPrice('')
     }, 'Draft operation created.')
+  }
+
+  async function recordOperationAndEntry(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const { data, error: rpcError } = await supabase.rpc('create_and_record_operation', {
+        p_title: title.trim(),
+        p_operation_type: operationType,
+        p_asset_code: assetCode,
+        p_quantity: num(legs.physicalQuantityKg),
+        p_local_entry: num(legs.localEntryPriceUsdPerKg),
+        p_broker_entry: num(legs.brokerEntryPriceUsdPerOz),
+        p_lots: num(legs.brokerLots),
+        p_description: description.trim() || null,
+      })
+      if (rpcError) throw rpcError
+      const created = data as { id?: string; operation_number?: number; snapshotCount?: number } | null
+      const newId = String(created?.id || '')
+      const rows = await refresh()
+      if (newId) {
+        setSelectedId(newId)
+        await loadDetails(newId)
+      }
+      const fresh = rows.find((o) => o.id === newId)
+      if (fresh) entryPdf(fresh)
+      setTitle('')
+      setDescription('')
+      setLegs((prev) => ({
+        ...prev,
+        physicalQuantityKg: '',
+        localEntryPriceUsdPerKg: '',
+        brokerEntryPriceUsdPerOz: '',
+      }))
+      setCloseMode('partial')
+      setWizardStep(2)
+      const snapCount = Number(created?.snapshotCount ?? 0)
+      setMessage(
+        snapCount > 0
+          ? `Operation #${created?.operation_number ?? ''} recorded, entry PDF exported, and ${snapCount} investor snapshot(s) captured — ready for Step 2 closing.`
+          : `Operation #${created?.operation_number ?? ''} recorded and entry PDF exported. No eligible investor capital was found in ${assetCode}; add investors and approve a deposit before recording a closing so P&L can be divided.`,
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Action failed')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function markPlanned() {
@@ -1294,75 +1351,527 @@ export default function AdminOperationsPage() {
         <button onClick={() => router.push('/admin')} className="mb-6 text-sm text-[#d4b46a]">
           &lt;- Admin dashboard
         </button>
-        <h1 className="text-3xl font-bold text-[#d4b46a]">Operations management</h1>
+        <h1 className="text-3xl font-bold text-[#d4b46a]">Operations</h1>
         <p className="mt-2 text-slate-400">
-          Premium: sell local physical + buy broker hedge; Discount: the reverse. Same formula for gold and silver:
-          XAG 1.0 lot = 5,000 oz (0.01 = 50 oz), XAU 1.0 lot = 100 oz (0.01 = 1 oz).
-          Step 1 saves entry data (local entry price, broker entry price, quantity, lot size); Step 2 records partial or full closings
-          with closing prices and commissions and exports a PDF report for every closing.
-          Bank hedging: free-swap broker + global-swap broker regardless of long/short; net = buy/sell profit + global swap - commissions - extra expenses.
+          Two steps only: <strong className="text-slate-200">Step 1</strong> records the operation and its entry details (name,
+          generated number, date, metal, quantity, local and broker entry prices, lot size, investors) and exports the entry PDF;{' '}
+          <strong className="text-slate-200">Step 2</strong> closes partially or entirely with full closing details, exact P&amp;L,
+          automatic investor profit posting and a PDF for every closing.
         </p>
         {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
         {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
 
-        <section className={`${panel} mt-7`}>
-          <h2 className="text-xl font-semibold text-[#d4b46a]">Create operation</h2>
-          <form onSubmit={createOperation} className="mt-4 grid gap-3 md:grid-cols-2">
-            <input className={field} placeholder="Operation title" value={title} onChange={(e) => setTitle(e.target.value)} required />
-            <select
-              className={field}
-              value={operationType}
-              onChange={(e) => {
-                setOperationType(e.target.value)
-                setLegs((prev) => ({ ...prev, short: e.target.value !== 'local_purchase_comex' }))
-              }}
-            >
-              {opTypes.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <textarea className={field} placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
-            <div className="grid grid-cols-2 gap-3">
-              <select className={field} value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
-                {activeAssets.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}
-              </select>
-              <input className={field} type="number" min="0.000001" step="any" placeholder={`Quantity (${qtyUnit(assetCode)})`} value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
-            </div>
-            <input className={field} type="number" min="0.000001" step="any" placeholder={`Valuation price ${priceUnit(assetCode)}`} value={valuationPrice} onChange={(e) => setValuationPrice(e.target.value)} required />
-            <input className={field} placeholder="Valuation basis" value={valuationBasis} onChange={(e) => setValuationBasis(e.target.value)} />
-            <button className={`${btn} md:col-span-2`} disabled={busy || !activeAssets.length}>Create draft</button>
-            <p className="text-xs text-[#d4b46a] md:col-span-2">{lotHint(assetCode)}</p>
-          </form>
-          <p className="mt-2 text-xs text-slate-500">
-            Starting an operation snapshots eligible capital of active investors in the selected asset. Later deposits do not join that operation.
-          </p>
-        </section>
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setWizardStep(1)}
+            className={wizardStep === 1 ? btn : secondaryBtn}
+          >
+            1 · Record operation &amp; details
+          </button>
+          <button
+            type="button"
+            onClick={() => setWizardStep(2)}
+            className={wizardStep === 2 ? btn : secondaryBtn}
+          >
+            2 · Partial / full closing
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMoreTools((v) => !v)}
+            className="ml-auto rounded-lg border border-slate-600 px-4 py-2.5 text-sm text-slate-300"
+          >
+            {showMoreTools ? 'Hide' : 'Show'} more tools
+          </button>
+        </div>
 
-        <section className={`${panel} mt-6`}>
-          <h2 className="text-xl font-semibold text-[#d4b46a]">Operations</h2>
-          <div className="mt-4 grid gap-2 md:grid-cols-2">
-            {operations.map((o) => (
-              <div
-                key={o.id}
-                className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
-              >
-                <button onClick={() => selectOperation(o)} className="min-w-0 flex-1 text-left">
-                  <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                  <span className="mt-1 block text-sm text-slate-400">
-                    {o.asset_code} &middot; {o.operation_type.replaceAll('_', ' ')} &middot; {o.status}
-                  </span>
-                </button>
-                <button
-                  onClick={() => operationPdf(o)}
-                  className="rounded border border-[#c5a45e]/40 px-2.5 py-1 text-xs text-[#d4b46a]"
+        {wizardStep === 1 && (
+          <section className={`${panel} mt-5`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold text-[#d4b46a]">Step 1 — Record the operation &amp; entry details</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Premium: sell local physical + buy broker long hedge. Discount: buy local physical + sell broker short hedge.
+                  Recording snapshots each active investor&apos;s eligible capital in this metal, locks the entry prices, and exports the
+                  entry PDF with the operation number, name, date, entry details and investor names.
+                </p>
+              </div>
+              <div className="rounded-lg bg-[#071426] px-4 py-2 text-right text-xs">
+                <p className="text-slate-400">Auto-generated on save</p>
+                <p className="text-sm font-semibold text-[#d4b46a]">#{nextOperationNumber} · {day(new Date())}</p>
+              </div>
+            </div>
+
+            <form onSubmit={recordOperationAndEntry} className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="sm:col-span-2">
+                <label className={label}>Operation name</label>
+                <input
+                  className={field}
+                  placeholder="e.g. Silver premium December"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className={label}>Strategy</label>
+                <select
+                  className={field}
+                  value={operationType}
+                  onChange={(e) => {
+                    setOperationType(e.target.value)
+                    setLegs((prev) => ({ ...prev, short: e.target.value !== 'local_purchase_comex' }))
+                  }}
                 >
-                  PDF
+                  <option value="local_sale_comex">Premium — sell physical / buy hedge</option>
+                  <option value="local_purchase_comex">Discount — buy physical / sell hedge</option>
+                </select>
+              </div>
+              <div>
+                <label className={label}>Metal</label>
+                <select className={field} value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
+                  <option value="XAG">Silver (XAG) — kg / USD/kg</option>
+                  <option value="XAU">Gold (XAU) — grams / USD/g</option>
+                </select>
+              </div>
+              <div>
+                <label className={label}>Physical quantity ({qtyWord(assetCode)})</label>
+                <input
+                  className={field}
+                  type="number"
+                  min="0.000001"
+                  step="any"
+                  value={legs.physicalQuantityKg}
+                  onChange={(e) => setLegs({ ...legs, physicalQuantityKg: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className={label}>
+                  {operationType === 'local_sale_comex' ? 'Local sell entry price' : 'Local buy entry price'} ({priceUnit(assetCode)})
+                </label>
+                <input
+                  className={field}
+                  type="number"
+                  min="0.000001"
+                  step="any"
+                  value={legs.localEntryPriceUsdPerKg}
+                  onChange={(e) => setLegs({ ...legs, localEntryPriceUsdPerKg: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className={label}>Broker lot size ({assetCode === 'XAU' ? 'min 0.001' : 'min 0.01'})</label>
+                <input
+                  className={field}
+                  type="number"
+                  min={lotStep(assetCode)}
+                  step="any"
+                  value={legs.brokerLots}
+                  onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className={label}>
+                  {operationType === 'local_sale_comex' ? 'Broker buy entry price' : 'Broker sell entry price'} (USD/oz)
+                </label>
+                <input
+                  className={field}
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={legs.brokerEntryPriceUsdPerOz}
+                  onChange={(e) => setLegs({ ...legs, brokerEntryPriceUsdPerOz: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-4">
+                <label className={label}>Description (optional)</label>
+                <textarea
+                  className={field}
+                  placeholder="Notes about this operation"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
+                <p className="text-xs text-[#d4b46a]">
+                  {lotHint(assetCode)} — e.g. 0.2 is accepted directly.
+                </p>
+                <button className={btn} disabled={busy || !activeAssets.some((a) => a.code === assetCode)}>
+                  Record operation &amp; entry → Step 2
                 </button>
               </div>
-            ))}
-            {!operations.length && <p className="text-slate-400">No operations created yet.</p>}
-          </div>
-        </section>
+            </form>
 
-        {selected && (
+            <div className="mt-4 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-3">
+              <div>
+                <span className="text-slate-400">Broker hedge size</span>
+                <p className="text-sm font-semibold tabular-nums">
+                  {num(legs.brokerLots)} lots = {entryOunces} oz ({ozPerLot(assetCode)} oz/lot)
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Equivalent metal weight</span>
+                <p className="text-sm font-semibold tabular-nums">{r2(entryOunces / 32.1507466)} kg</p>
+              </div>
+              <div>
+                <span className="text-slate-400">What gets recorded</span>
+                <p className="text-sm font-semibold text-emerald-400">Entry locked + investor snapshot + entry PDF</p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {wizardStep === 1 && (
+          <section className={`${panel} mt-6`}>
+            <h2 className="text-xl font-semibold text-[#d4b46a]">Continue with an existing operation</h2>
+            <p className="mt-1 text-xs text-slate-400">Select an operation to go straight to Step 2 (partial or full closing).</p>
+            <div className="mt-4 grid gap-2 md:grid-cols-2">
+              {operations.map((o) => (
+                <div
+                  key={o.id}
+                  className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      selectOperation(o)
+                      setWizardStep(2)
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                    <span className="mt-1 block text-sm text-slate-400">
+                      {o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {o.status} &middot; {day(o.created_at)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => operationPdf(o)}
+                    className="rounded border border-[#c5a45e]/40 px-2.5 py-1 text-xs text-[#d4b46a]"
+                  >
+                    PDF
+                  </button>
+                </div>
+              ))}
+              {!operations.length && <p className="text-slate-400">No operations recorded yet — use Step 1 above.</p>}
+            </div>
+          </section>
+        )}
+
+        {wizardStep === 2 && !selected && (
+          <section className={`${panel} mt-5`}>
+            <h2 className="text-xl font-semibold text-[#d4b46a]">No operation selected</h2>
+            <p className="mt-2 text-sm text-slate-400">Record a new operation in Step 1, or pick an existing one below.</p>
+            <button type="button" className={btn} onClick={() => setWizardStep(1)}>Go to Step 1</button>
+            <div className="mt-4 grid gap-2 md:grid-cols-2">
+              {operations.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => selectOperation(o)}
+                  className="rounded-lg border border-slate-700 bg-[#071426] p-4 text-left"
+                >
+                  <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {o.status}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {wizardStep === 2 && selected && (
+          <section className={`${panel} mt-5 space-y-5`}>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-700 pb-4">
+              <div>
+                <h2 className="text-2xl font-semibold">{selected.title}</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  #{selected.operation_number} &middot; Created {day(selected.created_at)} &middot; {selected.asset_code} &middot;{' '}
+                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type)}</span>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <span className="rounded-full border border-[#c5a45e]/40 px-3 py-1 text-sm capitalize">{selected.status}</span>
+                {entrySaved && <button type="button" className={secondaryBtn} onClick={() => entryPdf(selected)}>Entry PDF</button>}
+                <button type="button" className={secondaryBtn} onClick={() => operationPdf(selected)}>Transaction PDF</button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-sm">
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Eligible capital</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{Number(selected.total_eligible_balance).toLocaleString()} {qtyUnit(selected.asset_code)}</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Closed quantity</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{closedKg.toLocaleString('en-US')} / {baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)}</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Remaining quantity</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-[#d4b46a]">{remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)}</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Extra expenses</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{usd(selected.total_expenses_usd)} USD</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Gross (after commissions)</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{selected.gross_result_usd == null ? '-' : usd(selected.gross_result_usd)} USD</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Net result (after expenses)</p>
+                <p className={`mt-1 text-lg font-semibold tabular-nums ${(selected.net_result_usd ?? 0) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  {selected.net_result_usd == null ? '-' : usd(selected.net_result_usd)} USD
+                </p>
+              </div>
+            </div>
+
+            {snapshots.length === 0 && ['active', 'closing'].includes(selected.status) && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                No investor capital was captured in the start snapshot for this operation. Add investors and approve a deposit
+                in <strong>{selected.asset_code}</strong> capital first, then record a new operation in Step 1 so profit can be divided.
+              </div>
+            )}
+
+            {!['active', 'closing'].includes(selected.status) && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                This operation is <strong>{selected.status}</strong>. Use &quot;Show more tools&quot; to start it or edit its Step 1 entry.
+              </div>
+            )}
+
+            {entrySaved && (
+              <div className="rounded-lg bg-[#071426] p-3 text-xs text-slate-300">
+                <span className="text-[#d4b46a]">Step 1 entry (locked):</span>{' '}
+                {isPremium ? 'local sell' : 'local buy'} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
+                {' '}{isPremium ? 'broker buy' : 'broker sell'} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} USD/oz,
+                {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} lots ({r2(baseLots * ozPerLot(selected.asset_code))} oz)
+              </div>
+            )}
+
+            {editable && !isBank && !isJewelry && ['active', 'closing'].includes(selected.status) && entrySaved && (
+              <div className="rounded-lg border border-[#c5a45e]/30 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-[#d4b46a]">Step 2 — Partial or full closing</h3>
+                    <p className="text-xs text-slate-400">
+                      Record each partial closing or close the entire remaining position. Closed quantity and lots are deducted
+                      automatically; net P&amp;L is divided among the investors and posted immediately, with a PDF for every closing.
+                    </p>
+                  </div>
+                  <div className="text-right text-xs tabular-nums text-slate-300">
+                    <p>Closed: {closedKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {closedLots} lots</p>
+                    <p>Remaining: {remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {remainingLots} lots</p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCloseMode('partial')}
+                    className={closeMode === 'partial' ? btn : secondaryBtn}
+                  >
+                    Partial closing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCloseMode('full')}
+                    className={closeMode === 'full' ? btn : secondaryBtn}
+                  >
+                    Close entire remaining position
+                  </button>
+                </div>
+
+                <form onSubmit={(e) => recordPartial(e, closeMode === 'full')} className="mt-3 grid gap-3 sm:grid-cols-3">
+                  {closeMode === 'partial' ? (
+                    <>
+                      <div>
+                        <label className={label}>Closed quantity this closing ({qtyWord(selected.asset_code)}, default remaining)</label>
+                        <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
+                      </div>
+                      <div>
+                        <label className={label}>Closed broker lots ({lotHint(selected.asset_code)})</label>
+                        <input className={field} type="number" min={lotStep(selected.asset_code)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="rounded-lg bg-[#071426] p-3 text-xs sm:col-span-3">
+                      <span className="text-[#d4b46a]">Closing all remaining position:</span>{' '}
+                      <strong className="tabular-nums">{remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {remainingLots} lots</strong>
+                      {' '}({r2(remainingLots * ozPerLot(selected.asset_code))} oz). Extra expenses are deducted once on this final closing.
+                    </div>
+                  )}
+                  <div>
+                    <label className={label}>{isPremium ? 'Local buy / closing price' : 'Local sell / closing price'} ({priceUnit(selected.asset_code)})</label>
+                    <input className={field} type="number" min="0" step="any" placeholder="Enter at closing" value={tranche.localClosingPriceUsdPerKg} onChange={(e) => setTranche({ ...tranche, localClosingPriceUsdPerKg: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className={label}>{isPremium ? 'Broker sell / closing price' : 'Broker buy / closing price'} (USD/oz)</label>
+                    <input className={field} type="number" min="0" step="any" placeholder="Enter at closing" value={tranche.brokerClosePriceUsdPerOz} onChange={(e) => setTranche({ ...tranche, brokerClosePriceUsdPerOz: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className={label}>Office / local commission this closing (USD)</label>
+                    <input className={field} type="number" min="0" step="any" value={tranche.localCommissionUsd} onChange={(e) => setTranche({ ...tranche, localCommissionUsd: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className={label}>Broker commission this closing (USD)</label>
+                    <input className={field} type="number" min="0" step="any" value={tranche.brokerCommissionUsd} onChange={(e) => setTranche({ ...tranche, brokerCommissionUsd: e.target.value })} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className={label}>Note (optional)</label>
+                    <input className={field} placeholder={`e.g. first ${selected.asset_code === 'XAU' ? '100 grams' : '30 kg'} exit`} value={tranche.note} onChange={(e) => setTranche({ ...tranche, note: e.target.value })} />
+                  </div>
+                  <div className="flex flex-wrap items-end gap-2 sm:col-span-3">
+                    <button className={btn} disabled={busy || remainingKg <= 0}>
+                      {closeMode === 'full'
+                        ? `Close entire remaining & export PDF (closing #${partials.length + 1})`
+                        : `Record partial closing #${partials.length + 1} & export PDF`}
+                    </button>
+                    {closeMode === 'partial' && (
+                      <button
+                        type="button"
+                        className={secondaryBtn}
+                        disabled={busy}
+                        onClick={() => setCloseMode('full')}
+                      >
+                        Close entire remaining instead
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                <Breakdown
+                  calc={tranchePreview}
+                  expenses={Number(selected.total_expenses_usd)}
+                  short={isPremium}
+                  entryQty={Number(selected.trade_legs?.physicalQuantityKg ?? legs.physicalQuantityKg ?? 0)}
+                  closedQty={closeMode === 'full' ? remainingKg : num(tranche.closedQuantityKg)}
+                  localEntry={num(String(selected.trade_legs?.localEntryPriceUsdPerKg ?? legs.localEntryPriceUsdPerKg))}
+                  localClose={num(tranche.localClosingPriceUsdPerKg)}
+                  brokerEntry={num(String(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? legs.brokerEntryPriceUsdPerOz))}
+                  brokerClose={num(tranche.brokerClosePriceUsdPerOz)}
+                  lots={closeMode === 'full' ? remainingLots : num(tranche.closedBrokerLots)}
+                  finalClosing={closeMode === 'full' || (remainingKg > 0 && num(tranche.closedQuantityKg) >= remainingKg - 1e-6)}
+                  snapshots={snapshots}
+                />
+              </div>
+            )}
+
+            {partials.length > 0 && (
+              <div>
+                <h3 className="font-semibold text-[#d4b46a]">Closing records ({partials.length})</h3>
+                <p className="mt-1 text-xs text-slate-400">Each closing&apos;s net P&amp;L share was posted to investors; open its PDF for the full breakdown and per-investor shares.</p>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[820px] text-left text-sm">
+                    <thead className="text-slate-400">
+                      <tr>
+                        {trancheColumns(isBank, selected.asset_code).map((c) => <th key={c} className="p-2">{c}</th>)}
+                        <th className="p-2">PDF</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partials.map((p) => {
+                        const netIndex = isBank ? 6 : 7
+                        return (
+                          <tr key={p.id} className="border-t border-slate-700">
+                            {trancheRow(p, isBank).map((cell, i) => (
+                              <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === netIndex + 1 ? 'text-slate-400' : 'tabular-nums'}`}>
+                                {cell}
+                              </td>
+                            ))}
+                            <td className="p-2">
+                              <button type="button" onClick={() => tranchePdf(p)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">PDF</button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {['active', 'closing'].includes(selected.status) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 p-4">
+                <div>
+                  <h3 className="font-semibold text-[#d4b46a]">Finish operation</h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Marks the operation closed and captures any extra expenses added after the last closing (investor shares were already posted at each closing).
+                  </p>
+                </div>
+                <button className={btn} disabled={busy} onClick={closeOperation}>
+                  Close &amp; finalize allocations
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {showMoreTools && (
+          <>
+            <section className={`${panel} mt-6`}>
+              <h2 className="text-xl font-semibold text-[#d4b46a]">Other operation types &amp; draft creation</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                For bank hedging (two brokers, global swap), jewelry manufacture, or creating a draft before Step 1.
+                Premium / Discount operations are recorded directly in Step 1 above.
+              </p>
+              <form onSubmit={createOperation} className="mt-4 grid gap-3 md:grid-cols-2">
+                <input className={field} placeholder="Operation title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                <select
+                  className={field}
+                  value={operationType}
+                  onChange={(e) => {
+                    setOperationType(e.target.value)
+                    setLegs((prev) => ({ ...prev, short: e.target.value !== 'local_purchase_comex' }))
+                  }}
+                >
+                  {opTypes.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <textarea className={field} placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
+                <div className="grid grid-cols-2 gap-3">
+                  <select className={field} value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
+                    {activeAssets.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}
+                  </select>
+                  <input className={field} type="number" min="0.000001" step="any" placeholder={`Quantity (${qtyUnit(assetCode)})`} value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
+                </div>
+                <input className={field} type="number" min="0.000001" step="any" placeholder={`Valuation price ${priceUnit(assetCode)}`} value={valuationPrice} onChange={(e) => setValuationPrice(e.target.value)} required />
+                <input className={field} placeholder="Valuation basis" value={valuationBasis} onChange={(e) => setValuationBasis(e.target.value)} />
+                <button className={`${btn} md:col-span-2`} disabled={busy || !activeAssets.length}>Create draft</button>
+              </form>
+              <p className="mt-2 text-xs text-slate-500">
+                Starting an operation snapshots eligible capital of active investors in the selected asset. Later deposits do not join that operation.
+              </p>
+            </section>
+
+            <section className={`${panel} mt-6`}>
+              <h2 className="text-xl font-semibold text-[#d4b46a]">All operations</h2>
+              <div className="mt-4 grid gap-2 md:grid-cols-2">
+                {operations.map((o) => (
+                  <div
+                    key={o.id}
+                    className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
+                  >
+                    <button type="button" onClick={() => selectOperation(o)} className="min-w-0 flex-1 text-left">
+                      <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                      <span className="mt-1 block text-sm text-slate-400">
+                        {o.asset_code} &middot; {o.operation_type.replaceAll('_', ' ')} &middot; {o.status}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => operationPdf(o)}
+                      className="rounded border border-[#c5a45e]/40 px-2.5 py-1 text-xs text-[#d4b46a]"
+                    >
+                      PDF
+                    </button>
+                  </div>
+                ))}
+                {!operations.length && <p className="text-slate-400">No operations created yet.</p>}
+              </div>
+            </section>
+
+            {selected && (
           <section className={`${panel} mt-6 space-y-6`}>
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-700 pb-4">
               <div>
@@ -1563,12 +2072,12 @@ export default function AdminOperationsPage() {
               </div>
             )}
 
-            {editable && ['active', 'closing'].includes(selected.status) && (
+            {editable && isBank && ['active', 'closing'].includes(selected.status) && (
               <div className="rounded-lg border border-[#c5a45e]/30 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-[#d4b46a]">
-                      Step 2 — {isBank ? 'Closing tranches (up to 20)' : 'Partial or full closing (up to 20 tranches, PDF per closing)'}
+                      Step 2 — Closing tranches (up to 20)
                     </h3>
                     <p className="text-xs text-slate-400">
                       {isBank
@@ -1803,39 +2312,6 @@ export default function AdminOperationsPage() {
               </div>
             )}
 
-            {partials.length > 0 && (
-              <div>
-                <h3 className="font-semibold text-[#d4b46a]">Closing records ({partials.length})</h3>
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full min-w-[820px] text-left text-sm">
-                    <thead className="text-slate-400">
-                      <tr>
-                        {trancheColumns(isBank, selected.asset_code).map((c) => <th key={c} className="p-2">{c}</th>)}
-                        <th className="p-2">PDF</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {partials.map((p) => {
-                        const netIndex = isBank ? 6 : 7
-                        return (
-                        <tr key={p.id} className="border-t border-slate-700">
-                          {trancheRow(p, isBank).map((cell, i) => (
-                            <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === netIndex + 1 ? 'text-slate-400' : 'tabular-nums'}`}>
-                              {cell}
-                            </td>
-                          ))}
-                          <td className="p-2">
-                            <button onClick={() => tranchePdf(p)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">PDF</button>
-                          </td>
-                        </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
             {snapshots.length > 0 && (
               <div>
                 <h3 className="font-semibold text-[#d4b46a]">Start balance snapshots ({snapshots.length})</h3>
@@ -1887,6 +2363,8 @@ export default function AdminOperationsPage() {
               </div>
             )}
           </section>
+            )}
+          </>
         )}
       </div>
     </main>
