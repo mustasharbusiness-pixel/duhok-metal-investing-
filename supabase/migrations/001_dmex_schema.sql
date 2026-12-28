@@ -47,6 +47,19 @@ insert into public.assets (code, name, unit, short_unit, purpose, decimals) valu
   ('IQD', 'Iraqi Dinar', 'IQD', 'IQD', 'Local cash capital', 0)
 on conflict (code) do nothing;
 
+-- Daily USD price rate per asset unit (USD/kg for XAG, USD/g for XAU, USD/USD = 1,
+-- USD/IQD for IQD). Used to value total assets on the admin dashboard for any date.
+create table if not exists public.daily_price_rates (
+  rate_date date not null,
+  asset_code text not null references public.assets(code),
+  price_usd numeric not null check (price_usd > 0),
+  note text,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (rate_date, asset_code)
+);
+
 create table if not exists public.app_meta (
   key text primary key,
   value jsonb not null default '{}'::jsonb,
@@ -253,6 +266,7 @@ create table if not exists public.audit_logs (
 -- 2. Indexes
 -- ---------------------------------------------------------------------------
 
+create index if not exists idx_daily_price_rates_date on public.daily_price_rates(rate_date desc, asset_code);
 create index if not exists idx_profiles_role on public.profiles(role);
 create index if not exists idx_ledger_investor on public.investor_asset_ledger(investor_id, created_at desc);
 create index if not exists idx_ledger_operation on public.investor_asset_ledger(operation_id);
@@ -412,6 +426,9 @@ create trigger trg_allocations_updated_at before update on public.profit_allocat
 drop trigger if exists trg_invitations_updated_at on public.invitations;
 create trigger trg_invitations_updated_at before update on public.invitations
   for each row execute function public.set_updated_at();
+drop trigger if exists trg_daily_price_rates_updated_at on public.daily_price_rates;
+create trigger trg_daily_price_rates_updated_at before update on public.daily_price_rates
+  for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
 -- 4. Row Level Security
@@ -419,6 +436,7 @@ create trigger trg_invitations_updated_at before update on public.invitations
 
 alter table public.profiles enable row level security;
 alter table public.assets enable row level security;
+alter table public.daily_price_rates enable row level security;
 alter table public.app_meta enable row level security;
 alter table public.invitations enable row level security;
 alter table public.operations enable row level security;
@@ -544,7 +562,8 @@ declare
   t text;
 begin
   foreach t in array array[
-    'fund_asset_ledger', 'operation_partial_closings', 'audit_logs', 'invitations', 'app_meta'
+    'fund_asset_ledger', 'operation_partial_closings', 'audit_logs', 'invitations', 'app_meta',
+    'daily_price_rates'
   ] loop
     execute format('drop policy if exists %I on public.%I', t || '_admin_all', t);
     execute format(
@@ -2423,6 +2442,67 @@ begin
 end;
 $$;
 
+-- Save the USD price rates for one day (one rate per asset unit: USD/kg for XAG,
+-- USD/g for XAU, 1 for USD, USD/IQD for IQD). Blank/zero removes that day's rate.
+create or replace function public.save_daily_price_rates(
+  p_rate_date date,
+  p_rates jsonb
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_key text;
+  v_raw text;
+  v_price numeric;
+  v_saved integer := 0;
+  v_details jsonb := '{}'::jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'Only administrators can save daily price rates.';
+  end if;
+  if p_rate_date is null or p_rates is null or jsonb_typeof(p_rates) <> 'object' then
+    raise exception 'A rate date and rates object are required.';
+  end if;
+
+  for v_key, v_raw in select key, value from jsonb_each_text(p_rates) loop
+    if not exists (select 1 from public.assets where code = v_key) then
+      continue;
+    end if;
+    v_raw := nullif(btrim(coalesce(v_raw, '')), '');
+    if v_raw is null then
+      delete from public.daily_price_rates
+       where rate_date = p_rate_date and asset_code = v_key;
+    else
+      if v_raw !~ '^[0-9]+(\.[0-9]+)?$' then
+        raise exception 'Invalid price rate for %.', v_key;
+      end if;
+      v_price := v_raw::numeric;
+      if v_price <= 0 or v_price > 1000000000000 then
+        raise exception 'Price rate for % must be greater than zero.', v_key;
+      end if;
+      insert into public.daily_price_rates (rate_date, asset_code, price_usd, created_by)
+      values (p_rate_date, v_key, v_price, auth.uid())
+      on conflict (rate_date, asset_code) do update
+        set price_usd = excluded.price_usd,
+            created_by = excluded.created_by,
+            updated_at = now();
+      v_saved := v_saved + 1;
+      v_details := v_details || jsonb_build_object(v_key, v_price);
+    end if;
+  end loop;
+
+  perform public.write_audit_log(
+    'daily_price_rates_saved', 'daily_price_rates', null,
+    format('Saved %s daily USD price rate(s) for %s.', v_saved, p_rate_date),
+    p_rate_date::text, v_details
+  );
+  return v_saved;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 7. Execute privileges (default PUBLIC revoked; explicit grants)
 -- ---------------------------------------------------------------------------
@@ -2498,5 +2578,8 @@ grant execute on function public.record_operation_partial_closing(uuid, jsonb, t
 
 revoke all on function public.post_operation_closing_allocations(uuid, integer, numeric, text) from public, anon, authenticated;
 grant execute on function public.post_operation_closing_allocations(uuid, integer, numeric, text) to service_role;
+
+revoke all on function public.save_daily_price_rates(date, jsonb) from public, anon;
+grant execute on function public.save_daily_price_rates(date, jsonb) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
