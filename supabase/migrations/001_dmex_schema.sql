@@ -147,6 +147,24 @@ create table if not exists public.profit_allocations (
   unique (operation_id, investor_id, eligible_asset_code)
 );
 
+-- Per-closing profit division: every partial or full closing divides its net
+-- P&L among the start-snapshot investors and posts each share to the USD profit
+-- ledger exactly once, before the operation as a whole is finalized.
+create table if not exists public.operation_closing_allocations (
+  id uuid primary key default gen_random_uuid(),
+  operation_id uuid not null references public.operations(id) on delete cascade,
+  tranche_number integer not null check (tranche_number > 0),
+  investor_id uuid not null references public.profiles(id) on delete cascade,
+  eligible_asset_code text not null references public.assets(code),
+  eligible_balance numeric not null check (eligible_balance >= 0),
+  eligible_value_usd numeric not null check (eligible_value_usd >= 0),
+  share_pct numeric not null check (share_pct >= 0),
+  profit_usd numeric not null,
+  status text not null default 'posted' check (status in ('posted')),
+  created_at timestamptz not null default now(),
+  unique (operation_id, tranche_number, investor_id)
+);
+
 create table if not exists public.investor_asset_ledger (
   id uuid primary key default gen_random_uuid(),
   investor_id uuid not null references public.profiles(id) on delete cascade,
@@ -246,6 +264,8 @@ create index if not exists idx_snapshots_operation on public.operation_balance_s
 create index if not exists idx_snapshots_investor on public.operation_balance_snapshots(investor_id);
 create index if not exists idx_allocations_operation on public.profit_allocations(operation_id);
 create index if not exists idx_allocations_investor on public.profit_allocations(investor_id);
+create index if not exists idx_closing_allocations_operation on public.operation_closing_allocations(operation_id);
+create index if not exists idx_closing_allocations_investor on public.operation_closing_allocations(investor_id);
 create index if not exists idx_deposits_investor on public.deposit_requests(investor_id, created_at desc);
 create index if not exists idx_deposits_status on public.deposit_requests(status);
 create index if not exists idx_withdrawals_investor on public.withdrawal_requests(investor_id, created_at desc);
@@ -406,6 +426,7 @@ alter table public.operation_expenses enable row level security;
 alter table public.operation_partial_closings enable row level security;
 alter table public.operation_balance_snapshots enable row level security;
 alter table public.profit_allocations enable row level security;
+alter table public.operation_closing_allocations enable row level security;
 alter table public.investor_asset_ledger enable row level security;
 alter table public.fund_asset_ledger enable row level security;
 alter table public.deposit_requests enable row level security;
@@ -498,6 +519,13 @@ create policy "allocations_select_own" on public.profit_allocations
 create policy "allocations_admin_all" on public.profit_allocations
   for all using (public.is_admin()) with check (public.is_admin());
 
+drop policy if exists "closing_allocations_select_own" on public.operation_closing_allocations;
+drop policy if exists "closing_allocations_admin_all" on public.operation_closing_allocations;
+create policy "closing_allocations_select_own" on public.operation_closing_allocations
+  for select using (investor_id = auth.uid());
+create policy "closing_allocations_admin_all" on public.operation_closing_allocations
+  for all using (public.is_admin()) with check (public.is_admin());
+
 drop policy if exists "expenses_select_visible" on public.operation_expenses;
 drop policy if exists "expenses_admin_all" on public.operation_expenses;
 create policy "expenses_select_visible" on public.operation_expenses
@@ -549,7 +577,7 @@ declare
 begin
   foreach t in array array[
     'investor_asset_ledger', 'fund_asset_ledger', 'operation_balance_snapshots',
-    'operation_expenses', 'operation_partial_closings', 'audit_logs'
+    'operation_expenses', 'operation_partial_closings', 'operation_closing_allocations', 'audit_logs'
   ] loop
     execute format('drop trigger if exists %I on public.%I', t || '_immutable', t);
     execute format(
@@ -710,6 +738,102 @@ begin
     auth.uid(), v_actor.email, v_actor.full_name, p_action, p_entity_type,
     p_entity_id, p_summary, p_reference, p_details, now()
   );
+end;
+$$;
+
+-- Divide one closing's net P&L among the start-snapshot investors and post each
+-- share to the audited USD profit ledger immediately. Cent drift goes to the last row.
+create or replace function public.post_operation_closing_allocations(
+  p_operation_id uuid,
+  p_tranche_number integer,
+  p_profit_usd numeric,
+  p_label text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_op public.operations%rowtype;
+  v_eligible_total numeric;
+  v_group_count integer;
+  v_idx integer := 0;
+  v_allocated numeric := 0;
+  v_share numeric;
+  v_value numeric;
+  v_allocation_id uuid;
+  v_shares jsonb := '[]'::jsonb;
+  r record;
+begin
+  if not public.is_admin() then
+    raise exception 'Only an active administrator can divide operation profit.';
+  end if;
+  select * into v_op from public.operations where id = p_operation_id;
+  if not found then
+    raise exception 'Operation not found.';
+  end if;
+
+  select coalesce(sum(coalesce(s.eligible_value_usd, s.eligible_balance * s.valuation_price_usd)), 0),
+         count(*)
+    into v_eligible_total, v_group_count
+    from public.operation_balance_snapshots s
+    where s.operation_id = p_operation_id and s.eligible_balance > 0;
+
+  if v_group_count = 0 or v_eligible_total <= 0 then
+    raise exception 'No positive eligible start balances found for this operation. Add investors and approve a deposit in % before Start & snapshot.', v_op.asset_code;
+  end if;
+
+  for r in
+    select s.*, p.full_name, p.email
+    from public.operation_balance_snapshots s
+    join public.profiles p on p.id = s.investor_id
+    where s.operation_id = p_operation_id and s.eligible_balance > 0
+    order by s.investor_id, s.asset_code
+  loop
+    v_idx := v_idx + 1;
+    v_value := coalesce(r.eligible_value_usd, r.eligible_balance * r.valuation_price_usd);
+    if v_idx = v_group_count then
+      v_share := round(p_profit_usd - v_allocated, 2);
+    else
+      v_share := round(p_profit_usd * v_value / v_eligible_total, 2);
+      v_allocated := v_allocated + v_share;
+    end if;
+
+    insert into public.operation_closing_allocations (
+      operation_id, tranche_number, investor_id, eligible_asset_code,
+      eligible_balance, eligible_value_usd, share_pct, profit_usd
+    ) values (
+      p_operation_id, p_tranche_number, r.investor_id, r.asset_code,
+      r.eligible_balance, v_value, round(100 * v_value / v_eligible_total, 4), v_share
+    )
+    returning id into v_allocation_id;
+
+    if v_share <> 0 then
+      insert into public.investor_asset_ledger (
+        investor_id, asset_code, amount, entry_type, direction, balance_category,
+        description, operation_id, request_id, created_by
+      ) values (
+        r.investor_id, 'USD', abs(v_share), 'profit_allocation',
+        case when v_share >= 0 then 'increase' else 'decrease' end, 'profit',
+        coalesce(p_label, format('Operation #%s closing #%s profit allocation', v_op.operation_number, p_tranche_number)),
+        p_operation_id, v_allocation_id, auth.uid()
+      );
+    end if;
+
+    v_shares := v_shares || jsonb_build_array(jsonb_build_object(
+      'investorId', r.investor_id,
+      'investorName', nullif(btrim(r.full_name), ''),
+      'email', r.email,
+      'eligibleAssetCode', r.asset_code,
+      'eligibleBalance', r.eligible_balance,
+      'eligibleValueUsd', v_value,
+      'sharePct', round(100 * v_value / v_eligible_total, 4),
+      'profitUsd', v_share
+    ));
+  end loop;
+
+  return v_shares;
 end;
 $$;
 
@@ -1275,6 +1399,11 @@ declare
   v_idx integer := 0;
   v_allocated numeric := 0;
   v_share numeric;
+  v_closing_alloc_count integer;
+  v_expense_allocated numeric;
+  v_expense_delta numeric;
+  v_next_tranche integer;
+  v_summary_share numeric;
   r record;
 begin
   if not public.is_admin() then
@@ -1330,6 +1459,63 @@ begin
     from public.operation_expenses e
     where e.operation_id = v_op.id;
   v_net_usd := round(v_gross - v_expenses, 2);
+
+  select count(*) into v_closing_alloc_count
+    from public.operation_closing_allocations where operation_id = v_op.id;
+
+  -- Per-closing P&L was already divided and posted to investor USD profit ledgers.
+  -- Finalize by capturing any expenses added after the last recorded closing and
+  -- writing one posted summary row per investor (no double posting).
+  if v_closing_alloc_count > 0 then
+    select coalesce(sum(coalesce((details ->> 'expensesDeductedUsd')::numeric, 0)), 0)
+      into v_expense_allocated
+      from public.operation_partial_closings where operation_id = v_op.id;
+    v_expense_delta := round(v_expenses - v_expense_allocated, 2);
+    if v_expense_delta <> 0 then
+      select coalesce(max(tranche_number), 0) + 1 into v_next_tranche
+        from public.operation_closing_allocations where operation_id = v_op.id;
+      perform public.post_operation_closing_allocations(
+        v_op.id, v_next_tranche, -v_expense_delta,
+        format('Operation #%s extra expense adjustment', v_op.operation_number)
+      );
+    end if;
+
+    update public.operations
+      set status = 'closed', closed_at = now(),
+          gross_result_usd = v_gross,
+          net_result_usd = v_net_usd,
+          total_expenses_usd = v_expenses,
+          profit_posted = true, posted_at = now()
+      where id = v_op.id;
+
+    for r in
+      select s.investor_id,
+             s.asset_code as eligible_asset_code,
+             s.eligible_balance,
+             coalesce(s.eligible_value_usd, s.eligible_balance * s.valuation_price_usd) as eligible_value_usd
+      from public.operation_balance_snapshots s
+      where s.operation_id = v_op.id and s.eligible_balance > 0
+      order by s.investor_id, s.asset_code
+    loop
+      select coalesce(sum(a.profit_usd), 0) into v_summary_share
+        from public.operation_closing_allocations a
+        where a.operation_id = v_op.id and a.investor_id = r.investor_id;
+      insert into public.profit_allocations (
+        operation_id, investor_id, eligible_asset_code, eligible_balance,
+        profit_usd, status, posted_at, created_at
+      ) values (
+        v_op.id, r.investor_id, r.eligible_asset_code, r.eligible_balance,
+        v_summary_share, 'posted', now(), now()
+      );
+    end loop;
+
+    perform public.write_audit_log(
+      'operation_closed', 'operations', v_op.id,
+      format('Closed operation "%s" (gross: %s, expenses: %s, net: %s USD; per-closing shares already posted)',
+        v_op.title, v_gross, v_expenses, v_net_usd)
+    );
+    return;
+  end if;
 
   update public.operations
     set status = 'closed', closed_at = now(),
@@ -1396,7 +1582,8 @@ begin
     raise exception 'Operation must be closed before posting profits (current: %).', v_op.status;
   end if;
   if v_op.profit_posted then
-    raise exception 'Operation profits have already been posted.';
+    -- Operations with per-closing allocations have already posted each share.
+    return;
   end if;
 
   -- Flip only calculated rows in this call; each row is updated exactly once.
@@ -1627,6 +1814,8 @@ begin
     'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
     'entryPhase', true,
+    'physicalUnit', case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
+    'priceUnit', 'USD/' || case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'physicalQuantityKg', v_qty,
     'localEntryPriceUsdPerKg', v_local_entry,
     'brokerLots', v_lots,
@@ -1646,8 +1835,10 @@ begin
 
   perform public.write_audit_log(
     'trade_legs_saved', 'operations', v_op.id,
-    format('Entry saved (%s kg @ %s USD/kg local, %s lots / %s oz @ %s USD/oz broker)',
-           v_qty, v_local_entry, v_lots, v_lots * v_oz_per_lot, v_broker_entry)
+    format('Entry saved (%s %s @ %s USD/%s local, %s lots / %s oz @ %s USD/oz broker)',
+           v_qty, case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
+           v_local_entry, case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
+           v_lots, v_lots * v_oz_per_lot, v_broker_entry)
   );
   return v_details;
 end;
@@ -1857,6 +2048,9 @@ declare
   v_broker_close numeric;
   v_closing_type text;
   v_full_close boolean;
+  v_final_close boolean;
+  v_expenses_deducted numeric;
+  v_shares jsonb;
   v_details jsonb;
   v_id uuid;
 begin
@@ -1913,7 +2107,15 @@ begin
       end if;
     end if;
     v_net_after := round(v_buy_sell + v_swap - v_commissions, 2);
+    v_final_close := v_op.bank_hedging_details ? 'brokerLots'
+      and abs(v_closed_lots + v_lots - (v_op.bank_hedging_details ->> 'brokerLots')::numeric) < 1e-8;
+    v_expenses_deducted := case when v_final_close then v_op.total_expenses_usd else 0 end;
+    v_shares := public.post_operation_closing_allocations(
+      v_op.id, v_tranche, round(v_net_after - v_expenses_deducted, 2), null
+    );
     v_details := p_legs || jsonb_build_object(
+      'physicalUnit', case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
+      'priceUnit', 'USD/' || case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
       'buySellProfitUsd', v_buy_sell,
       'capitalUsedUsd', v_capital,
       'closedBrokerLots', v_lots,
@@ -1923,7 +2125,10 @@ begin
       'swapBasis', 'global_regardless_of_position',
       'beforeCommissionsUsd', round(v_buy_sell + v_swap, 2),
       'totalCommissionsUsd', v_commissions,
-      'netAfterCommissionsUsd', v_net_after
+      'netAfterCommissionsUsd', v_net_after,
+      'expensesDeductedUsd', v_expenses_deducted,
+      'investorShares', v_shares,
+      'distributionPosted', true
     );
     insert into public.operation_partial_closings (
       operation_id, tranche_number, net_after_commissions_usd, note, details, created_by
@@ -2018,15 +2223,31 @@ begin
   );
   v_net_after := round(v_physical + v_hedge - v_commissions, 2);
 
+  -- Divide and post this closing's P&L to the investors immediately.
+  -- Operation extra expenses are deducted once on the final closing.
+  v_final_close := v_closing_type = 'full';
+  v_expenses_deducted := case when v_final_close then v_op.total_expenses_usd else 0 end;
+  v_shares := public.post_operation_closing_allocations(
+    v_op.id, v_tranche, round(v_net_after - v_expenses_deducted, 2), null
+  );
+
   v_details := p_legs || jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
     'closingType', v_closing_type,
     'effectiveHedgeDirection', case when v_short then 'long' else 'short' end,
     'entryPhase', false,
+    'physicalUnit', case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
+    'priceUnit', 'USD/' || case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'physicalQuantityKg', v_entry_qty,
     'localEntryPriceUsdPerKg', v_local_entry,
     'brokerEntryPriceUsdPerOz', v_broker_entry,
     'brokerLots', v_entry_lots,
+    'totalOperationSaleUsd', round(v_entry_qty * v_local_entry, 2),
+    'closedEntrySaleUsd', round(v_qty * v_local_entry, 2),
+    'closedLocalSettlementUsd', round(v_qty * v_local_close, 2),
+    'brokerPriceDiffUsdPerOz', round(
+      case when v_short then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end, 4
+    ),
     'closedQuantityKg', v_qty,
     'closedBrokerLots', v_lots,
     'localClosingPriceUsdPerKg', v_local_close,
@@ -2037,6 +2258,9 @@ begin
     'beforeCommissionsUsd', round(v_physical + v_hedge, 2),
     'totalCommissionsUsd', v_commissions,
     'netAfterCommissionsUsd', v_net_after,
+    'expensesDeductedUsd', v_expenses_deducted,
+    'investorShares', v_shares,
+    'distributionPosted', true,
     'hedgeOunces', v_lots * v_oz_per_lot,
     'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4)
   );
@@ -2134,3 +2358,6 @@ grant execute on function public.save_operation_bank_hedging_details(uuid, jsonb
 
 revoke all on function public.record_operation_partial_closing(uuid, jsonb, text) from public, anon;
 grant execute on function public.record_operation_partial_closing(uuid, jsonb, text) to authenticated, service_role;
+
+revoke all on function public.post_operation_closing_allocations(uuid, integer, numeric, text) from public, anon, authenticated;
+grant execute on function public.post_operation_closing_allocations(uuid, integer, numeric, text) to service_role;

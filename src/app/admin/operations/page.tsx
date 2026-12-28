@@ -122,11 +122,16 @@ const opTypes = [
 // XAU: 1.0 lot = 100 oz, minimum lot step 0.001 (0.1 oz).
 const ozPerLot = (assetCode: string) => (assetCode === 'XAU' ? 100 : assetCode === 'XAG' ? 5000 : 0)
 const lotStep = (assetCode: string) => (assetCode === 'XAU' ? 0.001 : assetCode === 'XAG' ? 0.01 : 0.001)
+// Gold physical quantities and local prices are in grams / USD per gram;
+// silver physical quantities and local prices are in kilograms / USD per kg.
+const qtyUnit = (assetCode: string) => (assetCode === 'XAU' ? 'g' : 'kg')
+const qtyWord = (assetCode: string) => (assetCode === 'XAU' ? 'grams' : 'kg')
+const priceUnit = (assetCode: string) => `USD/${qtyUnit(assetCode)}`
 const lotHint = (assetCode: string) =>
   assetCode === 'XAU'
-    ? 'XAU gold: 1.0 lot = 100 oz (min/step 0.001 = 0.1 oz)'
+    ? 'XAU gold: 1.0 lot = 100 oz (min/step 0.001 = 0.1 oz); physical in grams'
     : assetCode === 'XAG'
-      ? 'XAG silver: 1.0 lot = 5,000 oz (min/step 0.01 = 50 oz)'
+      ? 'XAG silver: 1.0 lot = 5,000 oz (min/step 0.01 = 50 oz); physical in kg'
       : 'Select XAU or XAG for hedging'
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
@@ -245,31 +250,102 @@ function numericFields(form: Record<string, string>) {
   return result
 }
 
-function Breakdown({ calc, expenses }: { calc: ReturnType<typeof calcLeg>; expenses: number }) {
+function Breakdown({
+  calc,
+  expenses,
+  short,
+  entryQty,
+  closedQty,
+  localEntry,
+  localClose,
+  brokerEntry,
+  brokerClose,
+  lots,
+  finalClosing,
+  snapshots,
+}: {
+  calc: ReturnType<typeof calcLeg>
+  expenses: number
+  short: boolean
+  entryQty: number
+  closedQty: number
+  localEntry: number
+  localClose: number
+  brokerEntry: number
+  brokerClose: number
+  lots: number
+  finalClosing: boolean
+  snapshots: Snapshot[]
+}) {
+  const expenseThis = finalClosing ? expenses : 0
+  const netThis = r2(calc.netAfterCommissions - expenseThis)
+  const diff = short ? brokerClose - brokerEntry : brokerEntry - brokerClose
   return (
-    <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-      <div>
-        <span className="text-slate-400">Local physical result</span>
-        <p className={`text-sm font-semibold tabular-nums ${calc.physical >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-          {usd(calc.physical)} USD
-        </p>
+    <div className="mt-3 space-y-2 rounded-lg bg-[#071426] p-3 text-xs">
+      <p className="font-semibold text-[#d4b46a]">Live P&amp;L calculation preview</p>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <span className="text-slate-400">Total operation {short ? 'sale' : 'purchase'} (entry)</span>
+          <p className="tabular-nums">{entryQty.toLocaleString('en-US')} x {usd(localEntry)} = {usd(r2(entryQty * localEntry))} USD</p>
+        </div>
+        <div>
+          <span className="text-slate-400">This closing {short ? 'sale' : 'purchase'} value</span>
+          <p className="tabular-nums">{closedQty.toLocaleString('en-US')} x {usd(localEntry)} = {usd(r2(closedQty * localEntry))} USD</p>
+        </div>
+        <div>
+          <span className="text-slate-400">This closing local {short ? 'buy / settlement' : 'sale / proceeds'}</span>
+          <p className="tabular-nums">{closedQty.toLocaleString('en-US')} x {usd(localClose)} = {usd(r2(closedQty * localClose))} USD</p>
+        </div>
+        <div>
+          <span className="text-slate-400">Local physical result</span>
+          <p className={`font-semibold tabular-nums ${calc.physical >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            {usd(calc.physical)} USD
+          </p>
+        </div>
+        <div>
+          <span className="text-slate-400">Broker price difference ({short ? 'close - entry, long hedge' : 'entry - close, short hedge'})</span>
+          <p className="tabular-nums">{diff.toFixed(4)} USD/oz x {lots} lots x {calc.ozPerLot} oz/lot ({calc.ounces} oz)</p>
+        </div>
+        <div>
+          <span className="text-slate-400">Broker hedge result</span>
+          <p className={`font-semibold tabular-nums ${calc.hedge >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            {usd(calc.hedge)} USD
+          </p>
+        </div>
+        <div>
+          <span className="text-slate-400">Gross before commissions</span>
+          <p className="text-sm font-semibold tabular-nums">{usd(calc.before)} USD</p>
+        </div>
+        <div>
+          <span className="text-slate-400">Net after commissions ({usd(calc.commissions)} USD) &amp; {finalClosing ? 'extra expenses' : 'no extra expenses yet'}</span>
+          <p className={`text-sm font-semibold tabular-nums ${netThis >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            {usd(netThis)} USD
+          </p>
+        </div>
       </div>
-      <div>
-        <span className="text-slate-400">Broker hedge ({calc.ounces} oz @ {calc.ozPerLot} oz/lot)</span>
-        <p className={`text-sm font-semibold tabular-nums ${calc.hedge >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-          {usd(calc.hedge)} USD
-        </p>
-      </div>
-      <div>
-        <span className="text-slate-400">Gross before commissions</span>
-        <p className="text-sm font-semibold tabular-nums">{usd(calc.before)} USD</p>
-      </div>
-      <div>
-        <span className="text-slate-400">Net after commissions &amp; extra expenses</span>
-        <p className={`text-sm font-semibold tabular-nums ${calc.netAfterCommissions - expenses >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-          {usd(calc.netAfterCommissions - expenses)} USD
-        </p>
-      </div>
+      {snapshots.length > 0 && (
+        <div className="overflow-x-auto pt-1">
+          <p className="mb-1 text-slate-400">Investor profit shares for this closing (posted automatically when recorded)</p>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-700 text-slate-400">
+                <th className="p-1">Investor</th>
+                <th className="p-1">Share %</th>
+                <th className="p-1 text-right">Profit / loss USD</th>
+              </tr>
+            </thead>
+            <tbody>
+              {investorShareRows(snapshots, netThis, netThis).map((r, i) => (
+                <tr key={i} className="border-b border-slate-800">
+                  <td className="p-1">{r[0]}</td>
+                  <td className="p-1">{r[4]}</td>
+                  <td className={`p-1 text-right tabular-nums ${Number(r[5]) >= 0 ? 'text-green-400' : 'text-red-400'}`}>{r[5]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
@@ -324,10 +400,10 @@ function strategyLabel(type: string) {
   return type.replaceAll('_', ' ')
 }
 
-function trancheColumns(isBank: boolean): string[] {
+function trancheColumns(isBank: boolean, assetCode: string): string[] {
   return isBank
     ? ['#', 'Lots (oz)', 'Capital used', 'Buy/sell profit', 'Global swap', 'Commissions', 'Net USD', 'Note']
-    : ['#', 'Type', 'Kg', 'Lots (oz)', 'Local', 'Broker', 'Commissions', 'Net USD', 'Note']
+    : ['#', 'Type', `Qty (${qtyUnit(assetCode)})`, 'Lots (oz)', 'Local P/L', 'Hedge P/L', 'Commissions', 'Net USD', 'Note']
 }
 
 function trancheRow(p: PartialClosing, isBank: boolean): (string | number)[] {
@@ -850,6 +926,10 @@ export default function AdminOperationsPage() {
     const isPremiumOp = Boolean(tl.short ?? o.operation_type !== 'local_purchase_comex')
     const ozPer = Number(tl.ozPerLot ?? ozPerLot(o.asset_code))
     const lots = Number(tl.brokerLots ?? 0)
+    const u = qtyUnit(o.asset_code)
+    const pu = priceUnit(o.asset_code)
+    const entryQty = Number(tl.physicalQuantityKg ?? o.quantity_used)
+    const localEntry = Number(tl.localEntryPriceUsdPerKg ?? 0)
     const shares = snapshots.reduce((sum, s) => sum + Number(s.eligible_value_usd || 0), 0)
 
     const sections: PdfSection[] = [
@@ -862,13 +942,14 @@ export default function AdminOperationsPage() {
           ['Created date', day(o.created_at)],
           ['Start / snapshot date', o.started_at ? day(o.started_at) : '-'],
           ['Strategy', isPremiumOp ? 'Premium (sell local physical / buy broker hedge)' : 'Discount (buy local physical / sell broker hedge)'],
-          ['Asset', o.asset_code],
-          ['Asset quantity', `${Number(tl.physicalQuantityKg ?? o.quantity_used).toLocaleString('en-US')} kg`],
-          [isPremiumOp ? 'Local sell entry price' : 'Local buy entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+          ['Asset', `${o.asset_code} (physical in ${qtyWord(o.asset_code)})`],
+          ['Asset quantity', `${entryQty.toLocaleString('en-US')} ${u}`],
+          [isPremiumOp ? 'Local sell entry price' : 'Local buy entry price', `${usd(localEntry)} ${pu}`],
+          ['Total operation entry sale / purchase value', `${usd(r2(entryQty * localEntry))} USD (${entryQty.toLocaleString('en-US')} x ${usd(localEntry)})`],
           [isPremiumOp ? 'Broker buy entry price' : 'Broker sell entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
           ['Broker lot size / hedge', `${lots} lots / ${Number(tl.hedgeOunces ?? r2(lots * ozPer)).toLocaleString('en-US')} oz (${ozPer} oz/lot)`],
-          ['Valuation price', `${usd(o.valuation_price_usd)} USD/${o.asset_code}`],
-          ['Eligible capital / value', `${Number(o.total_eligible_balance).toLocaleString('en-US')} ${o.asset_code} / ${usd(shares)} USD`],
+          ['Valuation price', `${usd(o.valuation_price_usd)} ${pu}`],
+          ['Eligible capital / value', `${Number(o.total_eligible_balance).toLocaleString('en-US')} ${u} / ${usd(shares)} USD`],
           ['Extra expenses so far', `${usd(o.total_expenses_usd)} USD`],
           ['Status', o.status],
         ],
@@ -935,11 +1016,15 @@ export default function AdminOperationsPage() {
     const isFinalClosing =
       isFull ||
       (closedKg >= entryKg - 1e-8 && (isBankTranche || closedLots >= entryLots - 1e-8))
-    const expenseThisClosing = isFinalClosing ? expenses : 0
-    const thisClosingNet = r2(p.net_after_commissions_usd - expenseThisClosing)
+    const expenseThisClosingFallback = isFinalClosing ? expenses : 0
     const cumulativeNet = r2(cumulativeGross - expenses)
     const tl = selected.trade_legs || {}
     const ozPer = Number(d.ozPerLot ?? tl.ozPerLot ?? ozPerLot(selected.asset_code))
+    const u = qtyUnit(selected.asset_code)
+    const pu = priceUnit(selected.asset_code)
+    const expenseThisClosing = d.expensesDeductedUsd != null ? Number(d.expensesDeductedUsd) : expenseThisClosingFallback
+    const netThisClosing = r2(p.net_after_commissions_usd - expenseThisClosing)
+    const totalSale = Number(d.totalOperationSaleUsd ?? r2(entryKg * Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0)))
 
     const sections: PdfSection[] = [
       {
@@ -949,24 +1034,25 @@ export default function AdminOperationsPage() {
           ['Operation number / name', `#${selected.operation_number} - ${selected.title}`],
           ['Created date / start date', `${day(selected.created_at)} / ${selected.started_at ? day(selected.started_at) : '-'}`],
           ['Strategy', strategyLabel(selected.operation_type)],
-          ['Asset', selected.asset_code],
-          ['Entry asset quantity', `${entryKg.toLocaleString('en-US')} kg`],
+          ['Asset', `${selected.asset_code} (physical in ${qtyWord(selected.asset_code)})`],
+          ['Entry asset quantity', `${entryKg.toLocaleString('en-US')} ${u}`],
           ...(isBankTranche
             ? [
                 ['Entry broker lots', `${entryLots} lots (${r2(entryLots * ozPer)} oz)`],
               ]
             : [
-                [isPremiumTranche ? 'Local sell entry price' : 'Local buy entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+                [isPremiumTranche ? 'Local sell entry price' : 'Local buy entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0))} ${pu}`],
+                ['Total operation entry sale / purchase value', `${usd(totalSale)} USD`],
                 [isPremiumTranche ? 'Broker buy entry price' : 'Broker sell entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? d.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
                 ['Broker lot size / hedge', `${entryLots} lots / ${r2(entryLots * ozPer)} oz (${ozPer} oz/lot)`],
               ]),
-          ['Cumulative closed', isBankTranche ? `${closedLots} lots` : `${closedKg} kg / ${closedLots} lots`],
-          ['Remaining', isBankTranche ? `${r2(Math.max(0, entryLots - closedLots))} lots` : `${r2(Math.max(0, entryKg - closedKg))} kg / ${r2(Math.max(0, entryLots - closedLots))} lots`],
+          ['Cumulative closed', isBankTranche ? `${closedLots} lots` : `${closedKg.toLocaleString('en-US')} ${u} / ${closedLots} lots`],
+          ['Remaining quantity (entry minus closed)', isBankTranche ? `${r2(Math.max(0, entryLots - closedLots))} lots` : `${r2(Math.max(0, entryKg - closedKg)).toLocaleString('en-US')} ${u} / ${r2(Math.max(0, entryLots - closedLots))} lots`],
           ['Total operation extra expenses', `${usd(expenses)} USD`],
           ['Cumulative gross after commissions', `${usd(cumulativeGross)} USD`],
           ['Cumulative net after extra expenses', `${usd(cumulativeNet)} USD`],
         ],
-        notes: ['Operation extra expenses are deducted once from the cumulative operation result, not from every closing.'],
+        notes: ['Each partial closing deducts its closed quantity and lots from the operation entry; the remaining quantity is shown above. Operation extra expenses are deducted once from the cumulative result, not from every closing.'],
       },
     ]
 
@@ -984,50 +1070,80 @@ export default function AdminOperationsPage() {
           ['Total commissions', `${usd(Number(d.totalCommissionsUsd ?? 0))} USD`],
           ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
           ['Extra expenses deducted this closing', `${usd(expenseThisClosing)} USD`],
-          ['Net profit this closing after expenses', `${usd(thisClosingNet)} USD`],
+          ['Net profit this closing after expenses', `${usd(netThisClosing)} USD`],
           ['Note', p.note || '-'],
         ],
-        notes: ['The swap is applied globally regardless of long or short position.'],
+        notes: ['The swap is applied globally regardless of long or short position.', 'Each investor\'s share of this net result was divided and posted to their USD profit ledger.'],
       })
     } else {
+      const localEntry = Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0)
+      const localClose = Number(d.localClosingPriceUsdPerKg ?? 0)
+      const brokerEntry = Number(tl.brokerEntryPriceUsdPerOz ?? d.brokerEntryPriceUsdPerOz ?? 0)
+      const brokerClose = Number(d.brokerClosePriceUsdPerOz ?? 0)
+      const closedQty = Number(d.closedQuantityKg ?? 0)
+      const closedLotsHere = Number(d.closedBrokerLots ?? 0)
+      const priceDiff = isPremiumTranche ? brokerClose - brokerEntry : brokerEntry - brokerClose
       sections.push({
         title: isFull ? 'Full closing calculation & P&L' : `Partial closing #${p.tranche_number} calculation & P&L`,
         columns: ['Field', 'Value'],
         rows: [
-          ['Closed quantity (deducted from entry)', `${Number(d.closedQuantityKg ?? 0)} kg`],
-          ['Closed broker lots', `${Number(d.closedBrokerLots ?? 0)} lots (${Number(d.hedgeOunces ?? 0)} oz)`],
-          [
-            isPremiumTranche ? 'Local buying / closing price' : 'Local selling / closing price',
-            `${usd(Number(d.localClosingPriceUsdPerKg ?? 0))} USD/kg`,
-          ],
-          [
-            isPremiumTranche ? 'Broker selling / closing price' : 'Broker buying / closing price',
-            `${usd(Number(d.brokerClosePriceUsdPerOz ?? 0))} USD/oz`,
-          ],
+          ['Closed quantity (deducted from entry)', `${closedQty.toLocaleString('en-US')} ${u}`],
+          ['Total entry sale / purchase of operation', `${entryKg.toLocaleString('en-US')} x ${usd(localEntry)} = ${usd(totalSale)} USD`],
+          [isPremiumTranche ? 'Sale value of closed quantity' : 'Purchase cost of closed quantity', `${closedQty.toLocaleString('en-US')} x ${usd(localEntry)} = ${usd(Number(d.closedEntrySaleUsd ?? r2(closedQty * localEntry)))} USD`],
+          [isPremiumTranche ? 'Local buying / closing price' : 'Local selling / closing price', `${usd(localClose)} ${pu}`],
+          [isPremiumTranche ? 'Local settlement of closed quantity' : 'Local proceeds of closed quantity', `${closedQty.toLocaleString('en-US')} x ${usd(localClose)} = ${usd(Number(d.closedLocalSettlementUsd ?? r2(closedQty * localClose)))} USD`],
           ['Local physical result', `${usd(Number(d.physicalResultUsd ?? 0))} USD`],
-          ['Broker hedge result', `${usd(Number(d.hedgeResultUsd ?? 0))} USD`],
+          ['Closed broker lots', `${closedLotsHere} lots (${Number(d.hedgeOunces ?? r2(closedLotsHere * ozPer))} oz)`],
+          [
+            isPremiumTranche ? 'Broker price difference (close - entry, long hedge)' : 'Broker price difference (entry - close, short hedge)',
+            `${usd(isPremiumTranche ? brokerClose : brokerEntry)} - ${usd(isPremiumTranche ? brokerEntry : brokerClose)} = ${priceDiff.toFixed(4)} USD/oz`,
+          ],
+          ['Broker hedge P/L', `${priceDiff.toFixed(4)} x ${closedLotsHere} lots x ${ozPer} oz/lot = ${usd(Number(d.hedgeResultUsd ?? 0))} USD`],
           ['Gross before commissions', `${usd(Number(d.beforeCommissionsUsd ?? 0))} USD`],
           ['Office / local commission', `${usd(Number(d.localCommissionUsd ?? 0))} USD`],
           ['Broker commission', `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
           ['Total commissions', `${usd(Number(d.totalCommissionsUsd ?? 0))} USD`],
           ['Net after commissions', `${usd(p.net_after_commissions_usd)} USD`],
           ['Extra expenses deducted this closing', `${usd(expenseThisClosing)} USD`],
-          ['Net profit this closing after expenses', `${usd(thisClosingNet)} USD`],
+          ['Net profit this closing after expenses', `${usd(netThisClosing)} USD`],
           ['Note', p.note || '-'],
         ],
-        notes: ['Calculated from the saved entry prices and the closing data entered for this transaction.'],
+        notes: ['Calculated from the saved entry prices and the closing data entered for this transaction. Each investor\'s share of this net result was divided and posted to their USD profit ledger.'],
       })
     }
 
+    const postedShares = Array.isArray(d.investorShares) ? (d.investorShares as Record<string, unknown>[]) : []
+    let shareRows: (string | number)[][]
+    if (postedShares.length) {
+      const cumulativeByInvestor = new Map<string, number>()
+      for (const tr of upTo) {
+        for (const s of (Array.isArray(tr.details?.investorShares) ? tr.details.investorShares : []) as Record<string, unknown>[]) {
+          const key = String(s.investorId || '')
+          cumulativeByInvestor.set(key, r2((cumulativeByInvestor.get(key) ?? 0) + Number(s.profitUsd ?? 0)))
+        }
+      }
+      shareRows = postedShares.map((s) => [
+        String(s.investorName || s.email || s.investorId || '-'),
+        String(s.email || '-'),
+        `${Number(s.eligibleBalance ?? 0).toLocaleString('en-US')} ${String(s.eligibleAssetCode || selected.asset_code)}`,
+        usd(Number(s.eligibleValueUsd ?? 0)),
+        `${Number(s.sharePct ?? 0).toFixed(2)}%`,
+        usd(Number(s.profitUsd ?? 0)),
+        usd(cumulativeByInvestor.get(String(s.investorId ?? '')) ?? Number(s.profitUsd ?? 0)),
+      ])
+    } else {
+      shareRows = snapshots.length
+        ? investorShareRows(snapshots, netThisClosing, cumulativeNet)
+        : [['No eligible investors in start snapshot', '-', '-', '-', '0.00%', 0, 0]]
+    }
+
     sections.push({
-      title: 'Investor profit shares (according to start snapshot policy)',
+      title: 'Investor profit shares (divided & posted with this closing)',
       columns: INVESTOR_SHARE_COLUMNS,
-      rows: snapshots.length
-        ? investorShareRows(snapshots, thisClosingNet, cumulativeNet)
-        : [['No eligible investors in start snapshot', '-', '-', '-', '0.00%', 0, 0]],
+      rows: shareRows,
       notes: [
         POLICY_NOTE,
-        'This closing USD is this transaction\'s net profit share; cumulative net USD is the investor\'s share of all closings so far minus operation extra expenses (deducted once on the final closing).',
+        'This closing USD is each investor\'s share of this transaction\'s net profit/loss, already posted to their USD profit ledger; cumulative net USD is the sum of their posted shares across closings.',
         ...(snapshots.length ? [] : ['Add investors and approve a deposit in the operation asset before Start & snapshot to enable profit allocation.']),
       ],
     })
@@ -1054,12 +1170,16 @@ export default function AdminOperationsPage() {
 
   function operationPdf(o: Operation) {
     const sections: PdfSection[] = []
+    const u = qtyUnit(o.asset_code)
     const meta: [string, string][] = [
       ['Operation ID', o.id],
+      ['Operation number', `#${o.operation_number}`],
+      ['Name', o.title],
+      ['Created date', day(o.created_at)],
       ['Status', o.status],
       ['Strategy', strategyLabel(o.operation_type)],
-      ['Asset / quantity', `${o.asset_code} ${Number(o.quantity_used).toLocaleString()}`],
-      ['Valuation price', `${usd(o.valuation_price_usd)} USD/unit`],
+      ['Asset / quantity', `${o.asset_code} ${Number(o.quantity_used).toLocaleString()} ${u}`],
+      ['Valuation price', `${usd(o.valuation_price_usd)} ${priceUnit(o.asset_code)}`],
       ['Eligible capital', `${Number(o.total_eligible_balance).toLocaleString()} ${o.asset_code}`],
       ['Extra expenses', `${usd(o.total_expenses_usd)} USD`],
       ['Gross result (after commissions)', o.gross_result_usd == null ? '-' : `${usd(o.gross_result_usd)} USD`],
@@ -1073,8 +1193,8 @@ export default function AdminOperationsPage() {
       const ozPer = Number(tl.ozPerLot ?? ozPerLot(o.asset_code))
       const rows: (string | number)[][] = [
         ['Strategy', isPremiumOp ? 'Premium (sell local / buy hedge)' : 'Discount (buy local / sell hedge)'],
-        ['Physical quantity', `${Number(tl.physicalQuantityKg ?? 0)} kg`],
-        [isPremiumOp ? 'Local selling / entry price' : 'Local buying / entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} USD/kg`],
+        ['Physical quantity', `${Number(tl.physicalQuantityKg ?? 0).toLocaleString('en-US')} ${u}`],
+        [isPremiumOp ? 'Local selling / entry price' : 'Local buying / entry price', `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} ${priceUnit(o.asset_code)}`],
         ['Broker lots / ounces', `${Number(tl.brokerLots ?? 0)} lots / ${Number(tl.hedgeOunces ?? 0)} oz (${ozPer} oz/lot)`],
         [isPremiumOp ? 'Broker buying / entry price' : 'Broker selling / entry price', `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
       ]
@@ -1127,7 +1247,7 @@ export default function AdminOperationsPage() {
     if (partials.length) {
       sections.push({
         title: 'Partial closing tranches',
-        columns: trancheColumns(isBankOperation),
+        columns: trancheColumns(isBankOperation, o.asset_code),
         rows: partials.map((p) => trancheRow(p, isBankOperation)),
       })
     }
@@ -1204,9 +1324,9 @@ export default function AdminOperationsPage() {
               <select className={field} value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
                 {activeAssets.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}
               </select>
-              <input className={field} type="number" min="0.000001" step="any" placeholder="Quantity used (kg)" value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
+              <input className={field} type="number" min="0.000001" step="any" placeholder={`Quantity (${qtyUnit(assetCode)})`} value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
             </div>
-            <input className={field} type="number" min="0.000001" step="any" placeholder="Valuation price USD per unit" value={valuationPrice} onChange={(e) => setValuationPrice(e.target.value)} required />
+            <input className={field} type="number" min="0.000001" step="any" placeholder={`Valuation price ${priceUnit(assetCode)}`} value={valuationPrice} onChange={(e) => setValuationPrice(e.target.value)} required />
             <input className={field} placeholder="Valuation basis" value={valuationBasis} onChange={(e) => setValuationBasis(e.target.value)} />
             <button className={`${btn} md:col-span-2`} disabled={busy || !activeAssets.length}>Create draft</button>
             <p className="text-xs text-[#d4b46a] md:col-span-2">{lotHint(assetCode)}</p>
@@ -1268,10 +1388,18 @@ export default function AdminOperationsPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-sm">
               <div className="rounded-lg bg-[#071426] p-3">
                 <p className="text-slate-400">Eligible capital</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">{Number(selected.total_eligible_balance).toLocaleString()} {selected.asset_code}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{Number(selected.total_eligible_balance).toLocaleString()} {qtyUnit(selected.asset_code)}</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Closed quantity</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{closedKg} / {baseKg} {qtyUnit(selected.asset_code)}</p>
+              </div>
+              <div className="rounded-lg bg-[#071426] p-3">
+                <p className="text-slate-400">Remaining quantity</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-[#d4b46a]">{remainingKg} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-[#071426] p-3">
                 <p className="text-slate-400">Extra expenses</p>
@@ -1314,11 +1442,11 @@ export default function AdminOperationsPage() {
                 </div>
                 <form onSubmit={saveTradeLegs} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <label className={label}>Asset quantity (kg)</label>
+                    <label className={label}>{selected?.asset_code === 'XAU' ? 'Gold quantity (grams)' : `Asset quantity (${qtyWord(selected?.asset_code || assetCode)})`}</label>
                     <input className={field} type="number" min="0.000001" step="any" value={legs.physicalQuantityKg} onChange={(e) => setLegs({ ...legs, physicalQuantityKg: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
-                    <label className={label}>{isPremium ? 'Local sell entry price (USD/kg)' : 'Local buy entry price (USD/kg)'}</label>
+                    <label className={label}>{isPremium ? 'Local sell entry price' : 'Local buy entry price'} ({priceUnit(selected?.asset_code || assetCode)})</label>
                     <input className={field} type="number" min="0" step="any" value={legs.localEntryPriceUsdPerKg} onChange={(e) => setLegs({ ...legs, localEntryPriceUsdPerKg: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
@@ -1445,20 +1573,20 @@ export default function AdminOperationsPage() {
                     <p className="text-xs text-slate-400">
                       {isBank
                         ? 'Each bank hedging tranche records its own closed lots, capital used, buy/sell profit, global swap and commissions, and exports a PDF.'
-                        : 'Enter the closing prices, closed quantity/lots and commissions. Saved entry prices are used automatically; a PDF report is exported for every closing.'}
+                        : 'Enter the closing prices, closed quantity/lots and commissions. Saved entry prices are used automatically; closed quantity is deducted from the remaining operation quantity, P&L is divided and posted to each investor, and a PDF report is exported for every closing.'}
                     </p>
                   </div>
                   <div className="text-right text-xs tabular-nums text-slate-300">
-                    <p>Closed: {isBank ? `${closedLots} lots` : `${closedKg} kg / ${closedLots} lots`}</p>
-                    <p>Remaining: {isBank ? `${remainingLots} lots` : `${remainingKg} kg / ${remainingLots} lots`}</p>
+                    <p>Closed: {isBank ? `${closedLots} lots` : `${closedKg.toLocaleString('en-US')} ${qtyUnit(selected.asset_code)} / ${closedLots} lots`}</p>
+                    <p>Remaining: {isBank ? `${remainingLots} lots` : `${remainingKg.toLocaleString('en-US')} ${qtyUnit(selected.asset_code)} / ${remainingLots} lots`}</p>
                   </div>
                 </div>
                 {!isBank && entrySaved && (
                   <div className="mt-3 rounded-lg bg-[#071426] p-3 text-xs text-slate-300">
                     <span className="text-[#d4b46a]">Saved entry:</span>{' '}
-                    {isPremium ? 'local sell' : 'local buy'} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} USD/kg,
+                    {isPremium ? 'local sell' : 'local buy'} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
                     {' '}{isPremium ? 'broker buy' : 'broker sell'} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} USD/oz,
-                    {' '}{baseKg} kg / {baseLots} lots ({r2(baseLots * ozPerLot(selected.asset_code))} oz)
+                    {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} lots ({r2(baseLots * ozPerLot(selected.asset_code))} oz)
                   </div>
                 )}
                 {!isBank && !entrySaved && (
@@ -1504,7 +1632,7 @@ export default function AdminOperationsPage() {
                 ) : (
                 <form onSubmit={(e) => recordPartial(e, false)} className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className={label}>Closed quantity this closing (kg, default remaining)</label>
+                    <label className={label}>Closed quantity this closing ({qtyWord(selected.asset_code)}, default remaining)</label>
                     <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                   </div>
                   <div>
@@ -1512,7 +1640,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                   </div>
                   <div>
-                    <label className={label}>{isPremium ? 'Local buy / closing price (USD/kg)' : 'Local sell / closing price (USD/kg)'}</label>
+                    <label className={label}>{isPremium ? 'Local buy / closing price' : 'Local sell / closing price'} ({priceUnit(selected.asset_code)})</label>
                     <input className={field} type="number" min="0" step="any" placeholder="Enter at closing" value={tranche.localClosingPriceUsdPerKg} onChange={(e) => setTranche({ ...tranche, localClosingPriceUsdPerKg: e.target.value })} required />
                   </div>
                   <div>
@@ -1529,7 +1657,7 @@ export default function AdminOperationsPage() {
                   </div>
                   <div className="sm:col-span-3">
                     <label className={label}>Note (optional)</label>
-                    <input className={field} placeholder="e.g. first 1 kg exit" value={tranche.note} onChange={(e) => setTranche({ ...tranche, note: e.target.value })} />
+                    <input className={field} placeholder={`e.g. first ${selected.asset_code === 'XAU' ? '100 grams' : '30 kg'} exit`} value={tranche.note} onChange={(e) => setTranche({ ...tranche, note: e.target.value })} />
                   </div>
                   <div className="flex flex-wrap gap-2 sm:col-span-3">
                     <button className={btn} disabled={busy || !entrySaved || remainingKg <= 0}>Record partial closing #{partials.length + 1} &amp; export PDF</button>
@@ -1562,7 +1690,20 @@ export default function AdminOperationsPage() {
                     </div>
                   </div>
                 ) : (
-                  <Breakdown calc={tranchePreview} expenses={Number(selected.total_expenses_usd)} />
+                  <Breakdown
+                    calc={tranchePreview}
+                    expenses={Number(selected.total_expenses_usd)}
+                    short={isPremium}
+                    entryQty={Number(selected.trade_legs?.physicalQuantityKg ?? legs.physicalQuantityKg ?? 0)}
+                    closedQty={num(tranche.closedQuantityKg)}
+                    localEntry={num(String(selected.trade_legs?.localEntryPriceUsdPerKg ?? legs.localEntryPriceUsdPerKg))}
+                    localClose={num(tranche.localClosingPriceUsdPerKg)}
+                    brokerEntry={num(String(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? legs.brokerEntryPriceUsdPerOz))}
+                    brokerClose={num(tranche.brokerClosePriceUsdPerOz)}
+                    lots={num(tranche.closedBrokerLots)}
+                    finalClosing={remainingKg <= 0}
+                    snapshots={snapshots}
+                  />
                 )}
               </div>
             )}
@@ -1669,7 +1810,7 @@ export default function AdminOperationsPage() {
                   <table className="w-full min-w-[820px] text-left text-sm">
                     <thead className="text-slate-400">
                       <tr>
-                        {trancheColumns(isBank).map((c) => <th key={c} className="p-2">{c}</th>)}
+                        {trancheColumns(isBank, selected.asset_code).map((c) => <th key={c} className="p-2">{c}</th>)}
                         <th className="p-2">PDF</th>
                       </tr>
                     </thead>
