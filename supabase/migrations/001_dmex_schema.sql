@@ -287,8 +287,8 @@ begin
 end;
 $$;
 
--- Broker lot sizing by metal: gold 1.0 lot = 100 oz (0.01 = 1 oz),
--- silver 1.0 lot = 5,000 oz (0.01 = 50 oz).
+-- Broker lot sizing by metal: gold 1.0 lot = 100 oz (min step 0.001 = 0.1 oz),
+-- silver 1.0 lot = 5,000 oz (min step 0.01 = 50 oz).
 create or replace function public.oz_per_lot(p_asset_code text)
 returns numeric
 language sql
@@ -297,6 +297,19 @@ as $$
   select case p_asset_code
     when 'XAU' then 100::numeric
     when 'XAG' then 5000::numeric
+    else null::numeric
+  end;
+$$;
+
+-- Minimum lot entry / increment by metal: silver 0.01, gold 0.001.
+create or replace function public.lot_step(p_asset_code text)
+returns numeric
+language sql
+immutable
+as $$
+  select case p_asset_code
+    when 'XAG' then 0.01::numeric
+    when 'XAU' then 0.001::numeric
     else null::numeric
   end;
 $$;
@@ -1544,6 +1557,7 @@ declare
   v_broker_entry numeric;
   v_hedge_dir text;
   v_oz_per_lot numeric;
+  v_lot_step numeric;
   v_existing_tranches integer;
   v_details jsonb;
 begin
@@ -1588,6 +1602,12 @@ begin
   v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
   if v_oz_per_lot is null then
     raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  end if;
+  v_lot_step := public.lot_step(v_op.asset_code);
+  if v_lots < v_lot_step
+     or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6 then
+    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
+      v_op.asset_code, v_lot_step, v_lot_step;
   end if;
 
   select count(*) into v_existing_tranches
@@ -1726,6 +1746,7 @@ declare
   v_commissions numeric;
   v_net numeric;
   v_oz_per_lot numeric;
+  v_lot_step numeric;
   v_result jsonb;
 begin
   if not public.is_admin() then
@@ -1762,6 +1783,12 @@ begin
   v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
   if v_oz_per_lot is null then
     raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  end if;
+  v_lot_step := public.lot_step(v_op.asset_code);
+  if v_lots > 0 and (v_lots < v_lot_step
+     or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
+    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
+      v_op.asset_code, v_lot_step, v_lot_step;
   end if;
 
   v_net := round(v_buy_sell + v_swap - v_commissions, 2);
@@ -1821,6 +1848,7 @@ declare
   v_swap numeric;
   v_capital numeric;
   v_oz_per_lot numeric;
+  v_lot_step numeric;
   v_entry_qty numeric;
   v_entry_lots numeric;
   v_local_entry numeric;
@@ -1870,6 +1898,12 @@ begin
     );
     if v_buy_sell is null or v_lots < 0 or v_capital < 0 or v_commissions < 0 then
       raise exception 'Bank hedging tranche requires buySellProfitUsd and non-negative lots, capital and commissions.';
+    end if;
+    v_lot_step := public.lot_step(v_op.asset_code);
+    if v_lots > 0 and (v_lots < v_lot_step
+       or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
+      raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
+        v_op.asset_code, v_lot_step, v_lot_step;
     end if;
     if v_op.bank_hedging_details ? 'brokerLots' then
       select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
@@ -1947,6 +1981,12 @@ begin
      or v_local_close is null or v_local_close < 0
      or v_broker_close is null or v_broker_close < 0 then
     raise exception 'Closing requires a positive closed quantity and non-negative local and broker closing prices.';
+  end if;
+  v_lot_step := public.lot_step(v_op.asset_code);
+  if v_lots > 0 and (v_lots < v_lot_step
+     or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
+    raise exception 'Closed broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
+      v_op.asset_code, v_lot_step, v_lot_step;
   end if;
   if v_closed_qty + v_qty > v_entry_qty + 1e-8 then
     raise exception 'Cumulative closed quantity exceeds operation entry quantity.';
@@ -2036,6 +2076,9 @@ grant execute on function public.is_active_investor() to anon, authenticated, se
 
 revoke all on function public.oz_per_lot(text) from public, anon;
 grant execute on function public.oz_per_lot(text) to authenticated, service_role;
+
+revoke all on function public.lot_step(text) from public, anon;
+grant execute on function public.lot_step(text) to authenticated, service_role;
 
 -- Audit writes happen inside the SECURITY DEFINER RPCs below; clients cannot forge logs.
 revoke all on function public.write_audit_log(text, text, uuid, text, text, jsonb) from public, anon, authenticated;

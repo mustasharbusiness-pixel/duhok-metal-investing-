@@ -118,13 +118,15 @@ const opTypes = [
   ['bank_hedging', 'Bank hedging'],
 ] as const
 
-// XAG: 1.0 lot = 5,000 oz (0.01 = 50 oz); XAU: 1.0 lot = 100 oz (0.01 = 1 oz).
+// XAG: 1.0 lot = 5,000 oz, minimum lot step 0.01 (50 oz);
+// XAU: 1.0 lot = 100 oz, minimum lot step 0.001 (0.1 oz).
 const ozPerLot = (assetCode: string) => (assetCode === 'XAU' ? 100 : assetCode === 'XAG' ? 5000 : 0)
+const lotStep = (assetCode: string) => (assetCode === 'XAU' ? 0.001 : assetCode === 'XAG' ? 0.01 : 0.001)
 const lotHint = (assetCode: string) =>
   assetCode === 'XAU'
-    ? 'XAU gold: 1.0 lot = 100 oz (0.01 = 1 oz)'
+    ? 'XAU gold: 1.0 lot = 100 oz (min/step 0.001 = 0.1 oz)'
     : assetCode === 'XAG'
-      ? 'XAG silver: 1.0 lot = 5,000 oz (0.01 = 50 oz)'
+      ? 'XAG silver: 1.0 lot = 5,000 oz (min/step 0.01 = 50 oz)'
       : 'Select XAU or XAG for hedging'
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
@@ -166,7 +168,7 @@ const emptyLegs: LegForm = {
   short: true,
   physicalQuantityKg: '',
   localEntryPriceUsdPerKg: '',
-  brokerLots: '0',
+  brokerLots: '0.01',
   brokerEntryPriceUsdPerOz: '',
 }
 const emptyTranche: TrancheForm = {
@@ -592,7 +594,7 @@ export default function AdminOperationsPage() {
       short,
       physicalQuantityKg: saved?.physicalQuantityKg != null ? String(saved.physicalQuantityKg) : String(o.quantity_used),
       localEntryPriceUsdPerKg: saved?.localEntryPriceUsdPerKg != null ? String(saved.localEntryPriceUsdPerKg) : '',
-      brokerLots: saved?.brokerLots != null ? String(saved.brokerLots) : '0',
+      brokerLots: saved?.brokerLots != null ? String(saved.brokerLots) : String(lotStep(o.asset_code)),
       brokerEntryPriceUsdPerOz: saved?.brokerEntryPriceUsdPerOz != null ? String(saved.brokerEntryPriceUsdPerOz) : '',
     })
     setTranche({ ...emptyTranche })
@@ -602,7 +604,7 @@ export default function AdminOperationsPage() {
       swapBroker: bh?.swapBroker != null ? String(bh.swapBroker) : '',
       buySellProfitUsd: bh?.buySellProfitUsd != null ? String(bh.buySellProfitUsd) : '',
       capitalUsedUsd: bh?.capitalUsedUsd != null ? String(bh.capitalUsedUsd) : '0',
-      brokerLots: bh?.brokerLots != null ? String(bh.brokerLots) : '0',
+      brokerLots: bh?.brokerLots != null ? String(bh.brokerLots) : String(lotStep(o.asset_code)),
       swapUsd: bh?.swapUsd != null ? String(bh.swapUsd) : '0',
       localCommissionUsd: bh?.localCommissionUsd != null ? String(bh.localCommissionUsd) : '0',
       brokerCommissionUsd: bh?.brokerCommissionUsd != null ? String(bh.brokerCommissionUsd) : '0',
@@ -1321,7 +1323,7 @@ export default function AdminOperationsPage() {
                   </div>
                   <div>
                     <label className={label}>Broker lot size ({lotHint(selected?.asset_code || assetCode)})</label>
-                    <input className={field} type="number" min="0.000001" step="0.01" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} disabled={entryLocked} required />
+                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
                     <label className={label}>{isPremium ? 'Broker buy entry price (USD/oz)' : 'Broker sell entry price (USD/oz)'}</label>
@@ -1372,7 +1374,7 @@ export default function AdminOperationsPage() {
                   </div>
                   <div>
                     <label className={label}>Broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
-                    <input className={field} type="number" min="0" step="0.01" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
+                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
                   </div>
                   <div>
                     <label className={label}>Buy / sell profit (USD, signed)</label>
@@ -1469,7 +1471,7 @@ export default function AdminOperationsPage() {
                   <form onSubmit={(e) => recordPartial(e, false)} className="mt-3 grid gap-3 sm:grid-cols-3">
                     <div>
                       <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
-                      <input className={field} type="number" min="0" step="0.01" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
+                      <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
                     </div>
                     <div>
                       <label className={label}>Capital used this tranche (USD)</label>
@@ -1507,7 +1509,7 @@ export default function AdminOperationsPage() {
                   </div>
                   <div>
                     <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
-                    <input className={field} type="number" min="0" step="0.01" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
+                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                   </div>
                   <div>
                     <label className={label}>{isPremium ? 'Local buy / closing price (USD/kg)' : 'Local sell / closing price (USD/kg)'}</label>
