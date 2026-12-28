@@ -127,12 +127,6 @@ const lotStep = (assetCode: string) => (assetCode === 'XAU' ? 0.001 : assetCode 
 const qtyUnit = (assetCode: string) => (assetCode === 'XAU' ? 'g' : 'kg')
 const qtyWord = (assetCode: string) => (assetCode === 'XAU' ? 'grams' : 'kg')
 const priceUnit = (assetCode: string) => `USD/${qtyUnit(assetCode)}`
-const lotHint = (assetCode: string) =>
-  assetCode === 'XAU'
-    ? 'XAU gold: 1.0 lot = 100 oz (min/step 0.001 = 0.1 oz); physical in grams'
-    : assetCode === 'XAG'
-      ? 'XAG silver: 1.0 lot = 5,000 oz (min/step 0.01 = 50 oz); physical in kg'
-      : 'Select XAU or XAG for hedging'
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
 const errorMessage = (e: unknown, fallback: string) => {
@@ -497,6 +491,8 @@ export default function AdminOperationsPage() {
   const [wizardStep, setWizardStep] = useState<1 | 2>(1)
   const [closeMode, setCloseMode] = useState<'partial' | 'full'>('partial')
   const [showMoreTools, setShowMoreTools] = useState(false)
+  const [opQuery, setOpQuery] = useState('')
+  const [opStatusFilter, setOpStatusFilter] = useState<'active' | 'closed' | 'all'>('active')
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -531,6 +527,17 @@ export default function AdminOperationsPage() {
   const isPremium = selected ? selected.operation_type !== 'local_purchase_comex' : legs.short
   const isBank = selected?.operation_type === 'bank_hedging'
   const isJewelry = selected?.operation_type === 'jewelry_manufacture'
+  const filteredOperations = useMemo(() => {
+    const q = opQuery.trim().toLowerCase()
+    return operations.filter((o) => {
+      const statusOk =
+        opStatusFilter === 'all' ? true : opStatusFilter === 'closed' ? o.status === 'closed' : o.status !== 'closed'
+      if (!statusOk) return false
+      if (!q) return true
+      const hay = `#${o.operation_number} ${o.title} ${o.asset_code} ${o.operation_type} ${o.status} ${o.description || ''}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [operations, opQuery, opStatusFilter])
 
   const entryOunces = r2(num(legs.brokerLots) * ozPerLot(selected?.asset_code || assetCode))
   const entrySaved = Boolean(
@@ -1502,8 +1509,8 @@ export default function AdminOperationsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
-                <p className="text-xs text-[#d4b46a]">
-                  {lotHint(assetCode)} — e.g. 0.2 is accepted directly.
+                <p className="text-xs text-slate-400">
+                  Tip: lot size 0.2 is accepted directly.
                 </p>
                 <button className={btn} disabled={busy || !activeAssets.some((a) => a.code === assetCode)}>
                   Record operation &amp; entry → Step 2
@@ -1515,7 +1522,7 @@ export default function AdminOperationsPage() {
               <div>
                 <span className="text-slate-400">Broker hedge size</span>
                 <p className="text-sm font-semibold tabular-nums">
-                  {num(legs.brokerLots)} lots = {entryOunces} oz ({ozPerLot(assetCode)} oz/lot)
+                  {num(legs.brokerLots)} lots ({entryOunces.toLocaleString('en-US')} oz)
                 </p>
               </div>
               <div>
@@ -1532,10 +1539,36 @@ export default function AdminOperationsPage() {
 
         {wizardStep === 1 && (
           <section className={`${panel} mt-6`}>
-            <h2 className="text-xl font-semibold text-[#d4b46a]">Continue with an existing operation</h2>
-            <p className="mt-1 text-xs text-slate-400">Select an operation to go straight to Step 2 (partial or full closing).</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold text-[#d4b46a]">Continue with an existing operation</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Active operations are shown here. Closed operations stay in the archive (use the filter to find and open them).
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {(['active', 'closed', 'all'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setOpStatusFilter(f)}
+                    className={opStatusFilter === f ? btn : secondaryBtn}
+                  >
+                    {f === 'active' ? 'Active' : f === 'closed' ? 'Archive (closed)' : 'All'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3">
+              <input
+                className={field}
+                placeholder="Search by operation number, name, metal, type, status..."
+                value={opQuery}
+                onChange={(e) => setOpQuery(e.target.value)}
+              />
+            </div>
             <div className="mt-4 grid gap-2 md:grid-cols-2">
-              {operations.map((o) => (
+              {filteredOperations.map((o) => (
                 <div
                   key={o.id}
                   className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-[#d4b46a] bg-[#17314d]' : 'border-slate-700 bg-[#071426]'}`}
@@ -1548,9 +1581,14 @@ export default function AdminOperationsPage() {
                     }}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-slate-700 text-slate-200' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                        {o.status}
+                      </span>
+                    </div>
                     <span className="mt-1 block text-sm text-slate-400">
-                      {o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {o.status} &middot; {day(o.created_at)}
+                      {o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {day(o.created_at)}
                     </span>
                   </button>
                   <button
@@ -1562,7 +1600,11 @@ export default function AdminOperationsPage() {
                   </button>
                 </div>
               ))}
-              {!operations.length && <p className="text-slate-400">No operations recorded yet — use Step 1 above.</p>}
+              {!filteredOperations.length && (
+                <p className="text-slate-400">
+                  {opQuery.trim() ? 'No operations match this search/filter.' : opStatusFilter === 'closed' ? 'No closed operations in the archive yet.' : 'No active operations — record a new one in Step 1, or open the archive.'}
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -1570,20 +1612,36 @@ export default function AdminOperationsPage() {
         {wizardStep === 2 && !selected && (
           <section className={`${panel} mt-5`}>
             <h2 className="text-xl font-semibold text-[#d4b46a]">No operation selected</h2>
-            <p className="mt-2 text-sm text-slate-400">Record a new operation in Step 1, or pick an existing one below.</p>
-            <button type="button" className={btn} onClick={() => setWizardStep(1)}>Go to Step 1</button>
+            <p className="mt-2 text-sm text-slate-400">Record a new operation in Step 1, or pick one (search and filter work, including the archive).</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" className={btn} onClick={() => setWizardStep(1)}>Go to Step 1</button>
+              {(['active', 'closed', 'all'] as const).map((f) => (
+                <button key={f} type="button" onClick={() => setOpStatusFilter(f)} className={opStatusFilter === f ? btn : secondaryBtn}>
+                  {f === 'active' ? 'Active' : f === 'closed' ? 'Archive (closed)' : 'All'}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3">
+              <input className={field} placeholder="Search by number, name, metal, type..." value={opQuery} onChange={(e) => setOpQuery(e.target.value)} />
+            </div>
             <div className="mt-4 grid gap-2 md:grid-cols-2">
-              {operations.map((o) => (
+              {filteredOperations.map((o) => (
                 <button
                   key={o.id}
                   type="button"
                   onClick={() => selectOperation(o)}
                   className="rounded-lg border border-slate-700 bg-[#071426] p-4 text-left"
                 >
-                  <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {o.status}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">#{o.operation_number} - {o.title}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-slate-700 text-slate-200' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                      {o.status}
+                    </span>
+                  </div>
+                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {day(o.created_at)}</span>
                 </button>
               ))}
+              {!filteredOperations.length && <p className="text-slate-400">No operations match this search/filter.</p>}
             </div>
           </section>
         )}
@@ -1697,7 +1755,7 @@ export default function AdminOperationsPage() {
                         <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                       </div>
                       <div>
-                        <label className={label}>Closed broker lots ({lotHint(selected.asset_code)})</label>
+                        <label className={label}>Closed broker lots</label>
                         <input className={field} type="number" min={lotStep(selected.asset_code)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                       </div>
                     </>
@@ -1705,7 +1763,7 @@ export default function AdminOperationsPage() {
                     <div className="rounded-lg bg-[#071426] p-3 text-xs sm:col-span-3">
                       <span className="text-[#d4b46a]">Closing all remaining position:</span>{' '}
                       <strong className="tabular-nums">{remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {remainingLots} lots</strong>
-                      {' '}({r2(remainingLots * ozPerLot(selected.asset_code))} oz). Extra expenses are deducted once on this final closing.
+                      . Extra expenses are deducted once on this final closing.
                     </div>
                   )}
                   <div>
@@ -1965,7 +2023,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0" step="any" value={legs.localEntryPriceUsdPerKg} onChange={(e) => setLegs({ ...legs, localEntryPriceUsdPerKg: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
-                    <label className={label}>Broker lot size ({lotHint(selected?.asset_code || assetCode)})</label>
+                    <label className={label}>Broker lot size</label>
                     <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
@@ -1979,7 +2037,7 @@ export default function AdminOperationsPage() {
                 <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-3">
                   <div>
                     <span className="text-slate-400">Broker hedge size</span>
-                    <p className="text-sm font-semibold tabular-nums">{entryOunces} oz ({num(legs.brokerLots)} lots @ {ozPerLot(selected?.asset_code || assetCode)} oz/lot)</p>
+                    <p className="text-sm font-semibold tabular-nums">{num(legs.brokerLots)} lots ({entryOunces.toLocaleString('en-US')} oz)</p>
                   </div>
                   <div>
                     <span className="text-slate-400">Equivalent weight</span>
@@ -2016,7 +2074,7 @@ export default function AdminOperationsPage() {
                     <input className={field} placeholder="e.g. Bank B (swap)" value={bank.swapBroker} onChange={(e) => setBank({ ...bank, swapBroker: e.target.value })} />
                   </div>
                   <div>
-                    <label className={label}>Broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
+                    <label className={label}>Broker lots</label>
                     <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
                   </div>
                   <div>
@@ -2101,7 +2159,7 @@ export default function AdminOperationsPage() {
                     <span className="text-[#d4b46a]">Saved entry:</span>{' '}
                     {isPremium ? 'local sell' : 'local buy'} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
                     {' '}{isPremium ? 'broker buy' : 'broker sell'} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} USD/oz,
-                    {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} lots ({r2(baseLots * ozPerLot(selected.asset_code))} oz)
+                    {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} lots
                   </div>
                 )}
                 {!isBank && !entrySaved && (
@@ -2113,7 +2171,7 @@ export default function AdminOperationsPage() {
                 {isBank ? (
                   <form onSubmit={(e) => recordPartial(e, false)} className="mt-3 grid gap-3 sm:grid-cols-3">
                     <div>
-                      <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
+                      <label className={label}>Closed broker lots</label>
                       <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
                     </div>
                     <div>
@@ -2151,7 +2209,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>Closed broker lots ({lotHint(selected?.asset_code || assetCode)})</label>
+                    <label className={label}>Closed broker lots</label>
                     <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                   </div>
                   <div>
