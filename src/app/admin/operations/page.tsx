@@ -135,6 +135,12 @@ const lotHint = (assetCode: string) =>
       : 'Select XAU or XAG for hedging'
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
+const errorMessage = (e: unknown, fallback: string) => {
+  if (e && typeof e === 'object' && 'message' in e && typeof (e as { message?: unknown }).message === 'string') {
+    return (e as { message: string }).message
+  }
+  return e instanceof Error ? e.message : fallback
+}
 
 function calcLeg(args: {
   short: boolean
@@ -634,7 +640,7 @@ export default function AdminOperationsPage() {
       try {
         await refresh()
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not load operations')
+        setError(errorMessage(e, 'Could not load operations'))
       } finally {
         setLoading(false)
       }
@@ -664,7 +670,7 @@ export default function AdminOperationsPage() {
         const op = operations.find((o) => o.id === selectedId)
         if (op) syncClosingQuantities(op, rows)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load details'))
+      .catch((e: unknown) => setError(errorMessage(e, 'Could not load details')))
   }, [selectedId, loadDetails, operations])
 
   function selectOperation(o: Operation) {
@@ -709,7 +715,7 @@ export default function AdminOperationsPage() {
       await refresh()
       if (selectedId) await loadDetails(selectedId)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed')
+      setError(errorMessage(e, 'Action failed'))
     } finally {
       setBusy(false)
     }
@@ -780,7 +786,7 @@ export default function AdminOperationsPage() {
           : `Operation #${created?.operation_number ?? ''} recorded and entry PDF exported. No eligible investor capital was found in ${assetCode}; add investors and approve a deposit before recording a closing so P&L can be divided.`,
       )
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed')
+      setError(errorMessage(e, 'Action failed'))
     } finally {
       setBusy(false)
     }
@@ -841,7 +847,7 @@ export default function AdminOperationsPage() {
       entryPdf(fresh)
       setMessage('Entry data recorded and PDF exported — now record partial or full closings.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed')
+      setError(errorMessage(e, 'Action failed'))
     } finally {
       setBusy(false)
     }
