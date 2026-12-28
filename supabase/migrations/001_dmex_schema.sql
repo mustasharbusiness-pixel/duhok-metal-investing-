@@ -1403,7 +1403,7 @@ begin
     created_by, started_at
   ) values (
     btrim(p_title), p_operation_type, nullif(btrim(coalesce(p_description, '')), ''),
-    p_asset_code, p_quantity, p_local_entry, 'Local entry price (' || v_details ->> 'priceUnit' || ')',
+    p_asset_code, p_quantity, p_local_entry, 'Local entry price (' || (v_details ->> 'priceUnit') || ')',
     'active', v_details, auth.uid(), now()
   )
   returning id, operation_number into v_id, v_number;
@@ -2498,3 +2498,5 @@ grant execute on function public.record_operation_partial_closing(uuid, jsonb, t
 
 revoke all on function public.post_operation_closing_allocations(uuid, integer, numeric, text) from public, anon, authenticated;
 grant execute on function public.post_operation_closing_allocations(uuid, integer, numeric, text) to service_role;
+
+notify pgrst, 'reload schema';
