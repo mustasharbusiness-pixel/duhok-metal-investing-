@@ -1,5 +1,11 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+
+// Locally this project sits inside the DPMI/ workspace with a parent lockfile;
+// a standalone GitHub/Vercel checkout has its own lockfile and no parent one.
+const parentRoot = path.resolve(process.cwd(), "..");
+const useParentRoot = existsSync(path.join(parentRoot, "package-lock.json"));
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -45,8 +51,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
-    // Match the detected workspace root (DPMI/) to avoid multiple-lockfile warning.
-    root: path.resolve(process.cwd(), ".."),
+    ...(useParentRoot ? { root: parentRoot } : {}),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

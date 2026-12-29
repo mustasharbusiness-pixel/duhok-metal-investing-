@@ -50,7 +50,7 @@ npm run build
 3. Deploy. Build should report 19 routes including `/api/health`.
 4. Set a custom domain and confirm HTTPS (security headers include HSTS and CSP in production).
 
-> `next.config.ts` uses `turbopack.root = path.resolve(process.cwd(), '..')` to match the `DPMI/` workspace root. If deploying from a standalone copy of `dmex-fresh`, remove that `turbopack.root` line so it resolves to the project directory itself.
+> `next.config.ts` detects whether the parent directory has a `package-lock.json` (local `DPMI/` workspace) and only sets `turbopack.root` in that case; a standalone GitHub/Vercel checkout uses its own root automatically.
 
 ## 5. Production hardening included
 
