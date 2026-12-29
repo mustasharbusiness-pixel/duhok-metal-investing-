@@ -1,6 +1,6 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -19,7 +19,7 @@ type Asset = {
 }
 
 export default function AdminAssetsPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [assets, setAssets] = useState<Asset[]>([])

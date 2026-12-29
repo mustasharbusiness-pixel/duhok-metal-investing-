@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -31,7 +31,7 @@ const field = 'w-full rounded-lg border border-slate-600 bg-[#071426] p-2.5 text
 const btn = 'rounded-lg bg-[#d4b46a] px-4 py-2.5 text-sm font-semibold text-[#071426] disabled:opacity-50'
 
 export default function AdminCustodyPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [fund, setFund] = useState<FundEntry[]>([])
@@ -66,7 +66,7 @@ export default function AdminCustodyPage() {
       setError('')
     }
     setLoading(false)
-  }, [session])
+  }, [session, t])
 
   useEffect(() => {
     if (!authLoading && session) void Promise.resolve().then(() => load())

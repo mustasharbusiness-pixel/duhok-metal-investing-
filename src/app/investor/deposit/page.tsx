@@ -1,6 +1,6 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -33,7 +33,7 @@ const day = (value: string) =>
   new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' })
 
 export default function InvestorDepositPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)

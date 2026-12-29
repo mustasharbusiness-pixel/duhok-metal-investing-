@@ -1,6 +1,6 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -55,7 +55,7 @@ function resolveRate(rates: RateRow[], code: string, date: string) {
 }
 
 export default function AdminDashboard() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
 
   const [today, setToday] = useState('')

@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -39,7 +39,7 @@ type Allocation = {
 }
 
 export default function InvestorPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('investor')
   const [entries, setEntries] = useState<LedgerEntry[]>([])
@@ -99,7 +99,7 @@ export default function InvestorPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (session) {

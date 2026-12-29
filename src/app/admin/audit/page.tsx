@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -21,7 +21,7 @@ type AuditRow = {
 }
 
 export default function AdminAuditPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [rows, setRows] = useState<AuditRow[]>([])

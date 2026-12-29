@@ -1,6 +1,6 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -15,7 +15,7 @@ type Investor = {
 }
 
 export default function InvestorsPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const [investors, setInvestors] = useState<Investor[]>([])
   const [loading, setLoading] = useState(true)

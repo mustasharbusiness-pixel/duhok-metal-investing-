@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -17,7 +17,7 @@ const field = 'w-full rounded-lg border border-slate-600 bg-[#071426] p-3 text-w
 const btn = 'rounded-lg bg-[#d4b46a] px-4 py-3 font-semibold text-[#071426] disabled:opacity-50'
 
 export default function AdminWithdrawalsPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [rows, setRows] = useState<Row[]>([])

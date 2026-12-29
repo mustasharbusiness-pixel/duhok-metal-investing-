@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -24,7 +24,7 @@ type Deposit = {
 const statuses = ['pending', 'approved', 'rejected'] as const
 
 export default function AdminDepositsPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)

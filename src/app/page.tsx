@@ -1,13 +1,13 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
 export default function LoginPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const [resetMode, setResetMode] = useState(false)
   const [email, setEmail] = useState('')

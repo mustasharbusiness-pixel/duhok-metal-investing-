@@ -63,6 +63,10 @@ export function te(text: string): string {
 }
 
 export function useLanguage() {
+  // useSyncExternalStore returns getServerSnapshot ('en') during hydration, so
+  // even late-streaming Suspense chunks match the server HTML. Never use the
+  // module-level t() in render: it reads activeLanguage directly, which is
+  // already 'ar' by the time late chunks hydrate.
   const language = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   return { language, setLanguage, t: (text: string) => translate(text, language) }
 }

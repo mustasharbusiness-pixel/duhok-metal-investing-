@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -29,6 +29,7 @@ type Investor = {
 }
 
 function InvestorProfileContent() {
+  const { t } = useLanguage()
   const router = useRouter()
   const params = useParams()
   const id = params.id as string
@@ -101,7 +102,7 @@ function InvestorProfileContent() {
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, t])
 
   useEffect(() => {
     if (id && !authLoading) void loadData()
@@ -146,7 +147,7 @@ function InvestorProfileContent() {
         },
       }))
     }
-  }, [id, loadData])
+  }, [id, loadData, t])
 
   adjustCapitalRef.current = adjustCapital
 
@@ -176,7 +177,7 @@ function InvestorProfileContent() {
       lines.push(`- ${day(w.created_at)} ${w.withdrawal_type} ${w.amount} ${w.asset_code} ${w.status}`)
     }
     return lines.join('\n')
-  }, [investor, entries, withdrawals, profit])
+  }, [investor, entries, withdrawals, profit, t])
 
   async function sendAIMessage() {
     const userMessage = aiInput.trim()

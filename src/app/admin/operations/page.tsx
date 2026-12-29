@@ -1,6 +1,6 @@
 'use client'
 
-import { t, te, useLanguage } from '@/lib/i18n'
+import { te, useLanguage } from '@/lib/i18n'
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -279,6 +279,7 @@ function Breakdown({
   finalClosing: boolean
   snapshots: Snapshot[]
 }) {
+  const { t } = useLanguage()
   const expenseThis = finalClosing ? expenses : 0
   const netThis = r2(calc.netAfterCommissions - expenseThis)
   const diff = short ? brokerClose - brokerEntry : brokerEntry - brokerClose
@@ -391,8 +392,7 @@ function bankTranchePayload(form: BankTrancheForm) {
   }
 }
 
-function strategyLabel(type: string, english = false) {
-  const tr = english ? te : t
+function strategyLabel(type: string, tr: (s: string) => string) {
   if (type === 'local_sale_comex') return tr("Premium (sell physical / buy hedge)")
   if (type === 'local_purchase_comex') return tr("Discount (buy physical / sell hedge)")
   if (type === 'bank_hedging') return tr("Bank hedging (two brokers / global swap)")
@@ -400,15 +400,13 @@ function strategyLabel(type: string, english = false) {
   return type.replaceAll('_', ' ')
 }
 
-function trancheColumns(isBank: boolean, assetCode: string, english = false): string[] {
-  const tr = english ? te : t
+function trancheColumns(isBank: boolean, assetCode: string, tr: (s: string) => string): string[] {
   return isBank
     ? ['#', tr("Lots (oz)"), tr("Capital used"), tr("Buy/sell profit"), tr("Global swap"), tr("Commissions"), tr("Net USD"), tr("Note")]
     : ['#', tr("Type"), tr(`Qty (${qtyUnit(assetCode)})`), tr("Lots (oz)"), tr("Local P/L"), tr("Hedge P/L"), tr("Commissions"), tr("Net USD"), tr("Note")]
 }
 
-function trancheRow(p: PartialClosing, isBank: boolean, english = false): (string | number)[] {
-  const tr = english ? te : t
+function trancheRow(p: PartialClosing, isBank: boolean, tr: (s: string) => string): (string | number)[] {
   const d = p.details || {}
   if (isBank) {
     return [
@@ -466,8 +464,7 @@ function investorShareRows(
   })
 }
 
-const investorShareColumns = (english = false) => {
-  const tr = english ? te : t
+const investorShareColumns = (tr: (s: string) => string) => {
   return [
     tr("Investor"),
     tr("Email"),
@@ -479,11 +476,11 @@ const investorShareColumns = (english = false) => {
   ]
 }
 
-const policyNote = (english = false) =>
-  (english ? te : t)("Investor shares follow the Start & snapshot policy: eligible capital of each active investor in the operation asset at start, valued at the operation USD valuation price. Deposits or withdrawals after start do not change this operation's shares.")
+const policyNote = (tr: (s: string) => string) =>
+  tr("Investor shares follow the Start & snapshot policy: eligible capital of each active investor in the operation asset at start, valued at the operation USD valuation price. Deposits or withdrawals after start do not change this operation's shares.")
 
 export default function AdminOperationsPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [assets, setAssets] = useState<Asset[]>([])
@@ -658,7 +655,7 @@ export default function AdminOperationsPage() {
         setLoading(false)
       }
     })()
-  }, [session, refresh])
+  }, [session, refresh, t])
 
   function syncClosingQuantities(op: Operation, rows: PartialClosing[]) {
     if (op.operation_type === 'bank_hedging' || op.trade_legs?.localEntryPriceUsdPerKg == null) return
@@ -684,7 +681,7 @@ export default function AdminOperationsPage() {
         if (op) syncClosingQuantities(op, rows)
       })
       .catch((e: unknown) => setError(errorMessage(e, t("Could not load details"))))
-  }, [selectedId, loadDetails, operations])
+  }, [selectedId, loadDetails, operations, t])
 
   function selectOperation(o: Operation) {
     setSelectedId(o.id)
@@ -1037,7 +1034,7 @@ export default function AdminOperationsPage() {
         ],
         notes: [
           te("Phase 1 entry record. Closing prices, commissions and each investor's profit share are exported with every partial or full closing."),
-          policyNote(true),
+          policyNote(te),
         ],
       },
     ]
@@ -1074,7 +1071,7 @@ export default function AdminOperationsPage() {
         [te("Name"), o.title],
         [te("Created date"), day(o.created_at)],
         [te("Start date"), o.started_at ? day(o.started_at) : '-'],
-        [te("Strategy"), strategyLabel(o.operation_type, true)],
+        [te("Strategy"), strategyLabel(o.operation_type, te)],
         [te("Asset"), o.asset_code],
       ],
       sections,
@@ -1115,7 +1112,7 @@ export default function AdminOperationsPage() {
         rows: [
           [te("Operation number / name"), `#${selected.operation_number} - ${selected.title}`],
           [te("Created date / start date"), `${day(selected.created_at)} / ${selected.started_at ? day(selected.started_at) : '-'}`],
-          [te("Strategy"), strategyLabel(selected.operation_type, true)],
+          [te("Strategy"), strategyLabel(selected.operation_type, te)],
           [te("Asset"), te(`${selected.asset_code} (physical in ${qtyWord(selected.asset_code)})`)],
           [te("Entry asset quantity"), `${entryKg.toLocaleString('en-US')} ${u}`],
           ...(isBankTranche
@@ -1221,10 +1218,10 @@ export default function AdminOperationsPage() {
 
     sections.push({
       title: te("Investor profit shares (divided & posted with this closing)"),
-      columns: investorShareColumns(true),
+      columns: investorShareColumns(te),
       rows: shareRows,
       notes: [
-        policyNote(true),
+        policyNote(te),
         te("This closing USD is each investor's share of this transaction's net profit/loss, already posted to their USD profit ledger; cumulative net USD is the sum of their posted shares across closings."),
         ...(snapshots.length ? [] : [te("Add investors and approve a deposit in the operation asset before Start & snapshot to enable profit allocation.")]),
       ],
@@ -1242,7 +1239,7 @@ export default function AdminOperationsPage() {
         [te("Start date"), selected.started_at ? day(selected.started_at) : '-'],
         [te("Tranche ID"), p.id],
         ['Recorded', new Date(p.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-        [te("Strategy"), strategyLabel(selected.operation_type, true)],
+        [te("Strategy"), strategyLabel(selected.operation_type, te)],
         [te("Asset"), selected.asset_code],
         [te("Closing type"), isBankTranche ? 'Tranche' : isFull ? te("Full closing") : te("Partial closing")],
       ],
@@ -1259,7 +1256,7 @@ export default function AdminOperationsPage() {
       [te("Name"), o.title],
       [te("Created date"), day(o.created_at)],
       [te("Status"), o.status],
-      [te("Strategy"), strategyLabel(o.operation_type, true)],
+      [te("Strategy"), strategyLabel(o.operation_type, te)],
       [te("Asset / quantity"), `${o.asset_code} ${Number(o.quantity_used).toLocaleString()} ${u}`],
       [te("Valuation price"), `${usd(o.valuation_price_usd)} ${priceUnit(o.asset_code)}`],
       [te("Eligible capital"), `${Number(o.total_eligible_balance).toLocaleString()} ${o.asset_code}`],
@@ -1329,8 +1326,8 @@ export default function AdminOperationsPage() {
     if (partials.length) {
       sections.push({
         title: te("Partial closing tranches"),
-        columns: trancheColumns(isBankOperation, o.asset_code, true),
-        rows: partials.map((p) => trancheRow(p, isBankOperation, true)),
+        columns: trancheColumns(isBankOperation, o.asset_code, te),
+        rows: partials.map((p) => trancheRow(p, isBankOperation, te)),
       })
     }
 
@@ -1338,9 +1335,9 @@ export default function AdminOperationsPage() {
       const finalNet = o.net_result_usd ?? 0
       sections.push({
         title: te("Investor profit shares (according to start snapshot policy)"),
-        columns: investorShareColumns(true),
+        columns: investorShareColumns(te),
         rows: investorShareRows(snapshots, finalNet, finalNet),
-        notes: [policyNote(true)],
+        notes: [policyNote(te)],
       })
     }
 
@@ -1585,7 +1582,7 @@ export default function AdminOperationsPage() {
                       </span>
                     </div>
                     <span className="mt-1 block text-sm text-slate-400">
-                      {o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {day(o.created_at)}
+                      {o.asset_code} &middot; {strategyLabel(o.operation_type, t)} &middot; {day(o.created_at)}
                     </span>
                   </button>
                   <button
@@ -1634,7 +1631,7 @@ export default function AdminOperationsPage() {
                       {o.status}
                     </span>
                   </div>
-                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {strategyLabel(o.operation_type)} &middot; {day(o.created_at)}</span>
+                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {strategyLabel(o.operation_type, t)} &middot; {day(o.created_at)}</span>
                 </button>
               ))}
               {!filteredOperations.length && <p className="text-slate-400">{t("No operations match this search/filter.")}</p>}
@@ -1649,7 +1646,7 @@ export default function AdminOperationsPage() {
                 <h2 className="text-2xl font-semibold">{selected.title}</h2>
                 <p className="mt-1 text-sm text-slate-400">
                   #{selected.operation_number} {t("· Created")} {day(selected.created_at)} &middot; {selected.asset_code} &middot;{' '}
-                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type)}</span>
+                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type, t)}</span>
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1814,7 +1811,7 @@ export default function AdminOperationsPage() {
                   <table className="w-full min-w-[820px] text-left text-sm">
                     <thead className="text-slate-400">
                       <tr>
-                        {trancheColumns(isBank, selected.asset_code).map((c) => <th key={c} className="p-2">{c}</th>)}
+                        {trancheColumns(isBank, selected.asset_code, t).map((c) => <th key={c} className="p-2">{c}</th>)}
                         <th className="p-2">{t("PDF")}</th>
                       </tr>
                     </thead>
@@ -1823,7 +1820,7 @@ export default function AdminOperationsPage() {
                         const netIndex = isBank ? 6 : 7
                         return (
                           <tr key={p.id} className="border-t border-slate-700">
-                            {trancheRow(p, isBank).map((cell, i) => (
+                            {trancheRow(p, isBank, t).map((cell, i) => (
                               <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === netIndex + 1 ? 'text-slate-400' : 'tabular-nums'}`}>
                                 {cell}
                               </td>
@@ -1921,7 +1918,7 @@ export default function AdminOperationsPage() {
                 <p className="mt-1 text-sm text-slate-400">
                   #{selected.operation_number} &middot; {selected.asset_code} {Number(selected.quantity_used).toLocaleString()} &middot;
                   {' '}{t("valuation")} {usd(selected.valuation_price_usd)} {t("USD/unit ·")}{' '}
-                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type)}</span>
+                  <span className="text-[#d4b46a]">{strategyLabel(selected.operation_type, t)}</span>
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

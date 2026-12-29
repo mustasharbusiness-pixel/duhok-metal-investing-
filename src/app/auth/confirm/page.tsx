@@ -1,13 +1,13 @@
 'use client'
 
-import { t, useLanguage } from '@/lib/i18n'
+import { useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
 export default function ConfirmInvitationPage() {
-  useLanguage()
+  const { t } = useLanguage()
   const router = useRouter()
   const [ready, setReady] = useState(false)
   const [password, setPassword] = useState('')
@@ -60,7 +60,7 @@ export default function ConfirmInvitationPage() {
     }
 
     verifyInvitation()
-  }, [])
+  }, [t])
 
   async function setNewPassword(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
