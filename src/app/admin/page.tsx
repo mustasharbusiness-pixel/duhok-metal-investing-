@@ -1,5 +1,7 @@
 'use client'
 
+import { t, useLanguage } from '@/lib/i18n'
+
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -48,11 +50,12 @@ function resolveRate(rates: RateRow[], code: string, date: string) {
     .filter((r) => r.asset_code === code && r.rate_date <= date)
     .sort((a, b) => b.rate_date.localeCompare(a.rate_date))[0]
   if (previous) return { price: Number(previous.price_usd), exact: false, fromDate: previous.rate_date }
-  if (code === 'USD') return { price: 1, exact: false, fromDate: null }
+  if (code === "USD") return { price: 1, exact: false, fromDate: null }
   return { price: 0, exact: false, fromDate: null }
 }
 
 export default function AdminDashboard() {
+  useLanguage()
   const router = useRouter()
 
   const [today, setToday] = useState('')
@@ -243,7 +246,7 @@ export default function AdminDashboard() {
     if (rpcError) {
       setError(rpcError.message)
     } else {
-      setRateMessage(`Saved ${data ?? 0} USD price rate(s) for ${rateDate}.`)
+      setRateMessage(`${t("Saved")} ${data ?? 0} ${t("USD price rate(s) for")} ${rateDate}.`)
       setRateEdits({})
       await refreshData()
     }
@@ -259,43 +262,43 @@ export default function AdminDashboard() {
     {
       title: 'Investors',
       value: counts.investors,
-      description: 'Active investor accounts',
+      description: t("Active investor accounts"),
       path: '/admin/investors',
     },
     {
       title: 'Assets',
       value: counts.assets,
-      description: 'Active registered assets',
+      description: t("Active registered assets"),
       path: '/admin/assets',
     },
     {
-      title: 'Operations',
+      title: t("Operations"),
       value: counts.operations,
-      description: 'All recorded operations',
+      description: t("All recorded operations"),
       path: '/admin/operations',
     },
     {
-      title: 'Pending deposits',
+      title: t("Pending deposits"),
       value: counts.pendingDeposits,
-      description: 'Deposits awaiting review',
+      description: t("Deposits awaiting review"),
       path: '/admin/deposits',
     },
     {
       title: 'Withdrawals',
       value: counts.pendingWithdrawals,
-      description: 'Requests awaiting review',
+      description: t("Requests awaiting review"),
       path: '/admin/withdrawals',
     },
     {
-      title: 'Fund custody',
+      title: t("Fund custody"),
       value: '↗',
-      description: 'Vault ledger & reconciliation',
+      description: t("Vault ledger & reconciliation"),
       path: '/admin/custody',
     },
     {
-      title: 'Audit log',
+      title: t("Audit log"),
       value: '↗',
-      description: 'Immutable action history',
+      description: t("Immutable action history"),
       path: '/admin/audit',
     },
   ]
@@ -303,8 +306,7 @@ export default function AdminDashboard() {
   if (loading) {
     return (
       <main className="min-h-screen bg-[#071426] p-10 text-white">
-        Loading DMEX dashboard...
-      </main>
+        {t("Loading DMEX dashboard...")} </main>
     )
   }
 
@@ -312,8 +314,8 @@ export default function AdminDashboard() {
     <main className="min-h-screen bg-[#071426] text-white">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#c5a45e]/30 px-6 py-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-wider text-[#d4b46a]">DMEX</h1>
-          <p className="text-sm text-slate-400">Investment Portfolio Management</p>
+          <h1 className="text-2xl font-bold tracking-wider text-[#d4b46a]">{t("DMEX")}</h1>
+          <p className="text-sm text-slate-400">{t("Investment Portfolio Management")}</p>
         </div>
 
         <div className="flex items-center gap-4">
@@ -323,8 +325,7 @@ export default function AdminDashboard() {
             onClick={logout}
             className="rounded-lg border border-slate-600 px-4 py-2 text-sm transition hover:border-[#d4b46a]"
           >
-            Sign Out
-          </button>
+            {t("Sign Out")} </button>
         </div>
       </header>
 
@@ -332,27 +333,24 @@ export default function AdminDashboard() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="mb-2 text-sm font-semibold tracking-widest text-[#d4b46a]">
-              ADMINISTRATION
-            </p>
+              {t("ADMINISTRATION")} </p>
 
-            <h2 className="text-3xl font-bold">Admin Dashboard</h2>
+            <h2 className="text-3xl font-bold">{t("Admin Dashboard")}</h2>
 
             <p className="mt-2 text-slate-400">
-              Manage investors, assets, operations and withdrawals.
-            </p>
+              {t("Manage investors, assets, operations and withdrawals.")} </p>
           </div>
 
           <button
             onClick={refreshData}
             className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a] hover:bg-[#10243b]"
           >
-            Refresh Data
-          </button>
+            {t("Refresh Data")} </button>
         </div>
 
         {error && (
           <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            Unable to load some dashboard data: {error}
+            {t("Unable to load some dashboard data:")} {error}
           </div>
         )}
 
@@ -366,19 +364,17 @@ export default function AdminDashboard() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-widest text-[#d4b46a]">
-                Total asset value · USD
-              </p>
+                {t("Total asset value · USD")} </p>
               <p className="mt-2 text-4xl font-bold tabular-nums text-[#d4b46a]">
                 ${usd(totalUsdValue)}
               </p>
               <p className="mt-2 text-xs text-slate-400">
-                Investor holdings valued at the USD price rates for {rateDate} (capital + profit across all asset types).
-              </p>
+                {t("Investor holdings valued at the USD price rates for")} {rateDate} {t("(capital + profit across all asset types).")} </p>
             </div>
 
             <div className="flex flex-wrap items-end gap-2">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Price rate date</label>
+                <label className="mb-1 block text-xs text-slate-400">{t("Price rate date")}</label>
                 <input
                   type="date"
                   value={rateDate}
@@ -399,14 +395,13 @@ export default function AdminDashboard() {
                 }}
                 className="rounded-lg border border-[#c5a45e]/40 px-3 py-2 text-xs text-[#d4b46a] hover:bg-[#17314d]"
               >
-                Today
-              </button>
+                {t("Today")} </button>
             </div>
           </div>
 
           {savedDates.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">Saved rate days:</span>
+              <span className="text-slate-400">{t("Saved rate days:")}</span>
               {savedDates.slice(0, 12).map((d) => (
                 <button
                   key={d}
@@ -432,12 +427,12 @@ export default function AdminDashboard() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th className="p-2">Asset</th>
-                  <th className="p-2 text-right">Total quantity</th>
-                  <th className="p-2 text-right">Capital</th>
-                  <th className="p-2 text-right">Profit</th>
-                  <th className="p-2 text-right">USD rate / unit</th>
-                  <th className="p-2 text-right">Value (USD)</th>
+                  <th className="p-2">{t("Asset")}</th>
+                  <th className="p-2 text-right">{t("Total quantity")}</th>
+                  <th className="p-2 text-right">{t("Capital")}</th>
+                  <th className="p-2 text-right">{t("Profit")}</th>
+                  <th className="p-2 text-right">{t("USD rate / unit")}</th>
+                  <th className="p-2 text-right">{t("Value (USD)")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -459,12 +454,12 @@ export default function AdminDashboard() {
                     <td className="p-2 text-right tabular-nums text-slate-300">
                       ${usd(row.rate)} / {row.unit}
                       {!row.exactRate && row.rateFrom && (
-                        <span className="ml-1 text-[10px] text-amber-300" title={`Carried from ${row.rateFrom}`}>
+                        <span className="ml-1 text-[10px] text-amber-300" title={t(`Carried from ${row.rateFrom}`)}>
                           ({row.rateFrom})
                         </span>
                       )}
-                      {!row.exactRate && !row.rateFrom && row.code !== 'USD' && (
-                        <span className="ml-1 text-[10px] text-amber-300">no rate</span>
+                      {!row.exactRate && !row.rateFrom && row.code !== "USD" && (
+                        <span className="ml-1 text-[10px] text-amber-300">{t("no rate")}</span>
                       )}
                     </td>
                     <td className="p-2 text-right font-semibold tabular-nums text-emerald-400">
@@ -475,16 +470,14 @@ export default function AdminDashboard() {
                 {!valuationRows.length && (
                   <tr>
                     <td colSpan={6} className="p-3 text-slate-400">
-                      No assets or investor holdings recorded yet.
-                    </td>
+                      {t("No assets or investor holdings recorded yet.")} </td>
                   </tr>
                 )}
               </tbody>
               <tfoot>
                 <tr className="border-t border-[#c5a45e]/30 font-semibold">
                   <td className="p-2" colSpan={5}>
-                    Total all assets (USD)
-                  </td>
+                    {t("Total all assets (USD)")} </td>
                   <td className="p-2 text-right tabular-nums text-[#d4b46a]">
                     ${usd(totalUsdValue)}
                   </td>
@@ -497,11 +490,10 @@ export default function AdminDashboard() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-[#d4b46a]">
-                  Daily USD price rates for {rateDate}
+                  {t("Daily USD price rates for")} {rateDate}
                 </h3>
                 <p className="mt-1 text-xs text-slate-400">
-                  Enter price per unit (XAG: USD/kg, XAU: USD/g, USD: 1, IQD: USD per IQD). Clear a field to remove that day&apos;s rate.
-                </p>
+                  {t("Enter price per unit (XAG: USD/kg, XAU: USD/g, USD: 1, IQD: USD per IQD). Clear a field to remove that day's rate.")} </p>
               </div>
               <button
                 type="button"
@@ -509,7 +501,7 @@ export default function AdminDashboard() {
                 disabled={savingRates || !activeAssets.length}
                 className="rounded-lg border border-[#c5a45e]/50 px-4 py-2 text-xs font-semibold text-[#d4b46a] hover:bg-[#17314d] disabled:opacity-50"
               >
-                {savingRates ? 'Saving...' : 'Save rates for this day'}
+                {savingRates ? 'Saving...' : t("Save rates for this day")}
               </button>
             </div>
 
@@ -517,7 +509,7 @@ export default function AdminDashboard() {
               {activeAssets.map((asset) => (
                 <div key={asset.code}>
                   <label className="mb-1 block text-xs text-slate-400">
-                    {asset.code} · USD per {asset.short_unit}
+                    {asset.code} {t("· USD per")} {asset.short_unit}
                   </label>
                   <input
                     type="number"
@@ -549,32 +541,28 @@ export default function AdminDashboard() {
 
               <p className="mt-3 text-sm text-slate-400">{card.description}</p>
 
-              <p className="mt-5 text-xs font-semibold text-[#d4b46a]">OPEN SECTION -&gt;</p>
+              <p className="mt-5 text-xs font-semibold text-[#d4b46a]">{t("OPEN SECTION ->")}</p>
             </button>
           ))}
         </div>
 
         <div className="mt-10 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-          <h3 className="text-lg font-semibold text-[#d4b46a]">Portfolio Management</h3>
+          <h3 className="text-lg font-semibold text-[#d4b46a]">{t("Portfolio Management")}</h3>
 
           <p className="mt-2 text-sm leading-6 text-slate-400">
-            Manage investor capital, record operations, monitor hedging positions, review profit
-            allocations and control withdrawal requests.
-          </p>
+            {t("Manage investor capital, record operations, monitor hedging positions, review profit allocations and control withdrawal requests.")} </p>
 
           <div className="mt-4 flex gap-3">
             <button
               onClick={() => router.push('/admin/deposits')}
               className="rounded-lg border border-[#c5a45e]/40 px-5 py-3 text-sm text-[#d4b46a] hover:bg-[#10243b]"
             >
-              Review Deposit Requests
-            </button>
+              {t("Review Deposit Requests")} </button>
             <button
               onClick={() => router.push('/admin/withdrawals')}
               className="rounded-lg border border-[#c5a45e]/40 px-5 py-3 text-sm text-[#d4b46a] hover:bg-[#10243b]"
             >
-              Review Withdrawal Requests
-            </button>
+              {t("Review Withdrawal Requests")} </button>
           </div>
         </div>
       </section>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./rtl.css";
 
 :root {
   --background: #ffffff;

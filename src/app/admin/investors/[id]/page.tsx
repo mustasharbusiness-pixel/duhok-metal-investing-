@@ -1,5 +1,7 @@
 'use client'
 
+import { t, te, useLanguage } from '@/lib/i18n'
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -74,7 +76,7 @@ function InvestorProfileContent() {
         .single()
 
       if (profileError || !data) {
-        setError(profileError?.message || 'Investor not found.')
+        setError(profileError?.message || t("Investor not found."))
         setLoading(false)
         return
       }
@@ -95,7 +97,7 @@ function InvestorProfileContent() {
       if (requestRows.error) setError(requestRows.error.message)
       setWithdrawals((requestRows.data as WithdrawalRequest[]) || [])
     } catch {
-      setError('Unable to load investor profile.')
+      setError(t("Unable to load investor profile."))
     } finally {
       setLoading(false)
     }
@@ -140,7 +142,7 @@ function InvestorProfileContent() {
         [assetCode]: {
           ...prev[assetCode],
           loading: false,
-          error: err instanceof Error ? err.message : 'Adjustment failed.',
+          error: err instanceof Error ? err.message : t("Adjustment failed."),
         },
       }))
     }
@@ -148,28 +150,28 @@ function InvestorProfileContent() {
 
   adjustCapitalRef.current = adjustCapital
 
-  const profit = availableBalance(entries, withdrawals, 'USD', 'profit')
+  const profit = availableBalance(entries, withdrawals, "USD", 'profit')
 
   const investorContext = useMemo(() => {
     if (!investor) return ''
     const lines: string[] = []
     lines.push(`Investor: ${investor.full_name || 'Unnamed'} (ID: ${investor.id})`)
     lines.push(`Status: ${investor.is_active ? 'Active' : 'Inactive'}`)
-    lines.push(`Profit balance (USD): ${show(profit, 'USD')}`)
-    lines.push('Capital balances:')
+    lines.push(t(`Profit balance (USD): ${show(profit, 'USD')}`))
+    lines.push(t("Capital balances:"))
     for (const asset of ASSETS) {
       const bal = availableBalance(entries, withdrawals, asset.code, 'capital')
       lines.push(`- ${asset.name} (${asset.code}): ${show(bal, asset.code)} ${asset.unit}`)
     }
-    lines.push('Recent ledger entries:')
+    lines.push(t("Recent ledger entries:"))
     const recent = entries.slice(0, 10)
-    if (recent.length === 0) lines.push('- none')
+    if (recent.length === 0) lines.push(t("- none"))
     for (const e of recent) {
       lines.push(`- ${day(e.created_at)} ${e.entry_type} ${e.asset_code} ${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.balance_category} ${e.description || ''}`)
     }
-    lines.push('Recent withdrawal requests:')
+    lines.push(t("Recent withdrawal requests:"))
     const recentW = withdrawals.slice(0, 5)
-    if (recentW.length === 0) lines.push('- none')
+    if (recentW.length === 0) lines.push(t("- none"))
     for (const w of recentW) {
       lines.push(`- ${day(w.created_at)} ${w.withdrawal_type} ${w.amount} ${w.asset_code} ${w.status}`)
     }
@@ -186,7 +188,7 @@ function InvestorProfileContent() {
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession()
       if (sessionError || !session) {
-        throw new Error('Your session has expired. Please sign in again.')
+        throw new Error(t("Your session has expired. Please sign in again."))
       }
       const resp = await fetch('/api/ai/chat', {
         method: 'POST',
@@ -197,11 +199,11 @@ function InvestorProfileContent() {
         body: JSON.stringify({ messages: [{ role: 'user', content: userMessage }], investor_context: investorContext }),
       })
       const data: { content?: string; error?: string } = await resp.json()
-      if (!resp.ok || !data.content) throw new Error(data.error || 'AI response failed.')
+      if (!resp.ok || !data.content) throw new Error(data.error || t("AI response failed."))
       setAiMessages((prev) => [...prev, { role: 'assistant', content: data.content! }])
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Unknown error.'
-      setAiMessages((prev) => [...prev, { role: 'assistant', content: `Sorry, I couldn't respond: ${message}` }])
+      const message = err instanceof Error ? err.message : t("Unknown error.")
+      setAiMessages((prev) => [...prev, { role: 'assistant', content: t(`Sorry, I couldn't respond: ${message}`) }])
     } finally {
       setAiLoading(false)
     }
@@ -212,26 +214,26 @@ function InvestorProfileContent() {
   function ledgerEntryPdf(e: LedgerEntry) {
     void downloadPdf({
       filename: `dmex-transaction-${e.id.slice(0, 8)}.pdf`,
-      title: 'Transaction Receipt',
-      subtitle: 'DMEX - Investor ledger entry',
+      title: te("Transaction Receipt"),
+      subtitle: te("DMEX - Investor ledger entry"),
       meta: [
-        ['Entry ID', e.id],
-        ['Date', new Date(e.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Entry ID"), e.id],
+        [te("Date"), new Date(e.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
       ],
       sections: [
         {
-          title: 'Transaction details',
+          title: te("Transaction details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Investor', investor?.full_name || investor?.email || e.investor_id],
-            ['Entry type', e.entry_type.replaceAll('_', ' ')],
-            ['Balance category', e.balance_category],
-            ['Asset', e.asset_code],
+            [te("Investor"), investor?.full_name || investor?.email || e.investor_id],
+            [te("Entry type"), e.entry_type.replaceAll('_', ' ')],
+            [te("Balance category"), e.balance_category],
+            [te("Asset"), e.asset_code],
             ['Direction', e.direction],
-            ['Amount', `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.asset_code}`],
-            ['Reference', e.reference || '-'],
-            ['Operation ID', e.operation_id || '-'],
-            ['Description', e.description || '-'],
+            [te("Amount"), `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.asset_code}`],
+            [te("Reference"), e.reference || '-'],
+            [te("Operation ID"), e.operation_id || '-'],
+            [te("Description"), e.description || '-'],
           ],
         },
       ],
@@ -241,26 +243,26 @@ function InvestorProfileContent() {
   function withdrawalPdf(w: WithdrawalRequest) {
     void downloadPdf({
       filename: `dmex-withdrawal-${w.id.slice(0, 8)}.pdf`,
-      title: 'Withdrawal Request Receipt',
-      subtitle: 'DMEX - Investor withdrawal',
+      title: te("Withdrawal Request Receipt"),
+      subtitle: te("DMEX - Investor withdrawal"),
       meta: [
-        ['Request ID', w.id],
-        ['Date', new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-        ['Status', w.status],
+        [te("Request ID"), w.id],
+        [te("Date"), new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Status"), w.status],
       ],
       sections: [
         {
-          title: 'Withdrawal details',
+          title: te("Withdrawal details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Investor', investor?.full_name || investor?.email || w.investor_id],
-            ['Type', w.withdrawal_type],
-            ['Asset', w.asset_code],
-            ['Amount', `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
-            ['Investor note', w.note || '-'],
-            ['Admin note', w.admin_note || '-'],
-            ['Payment reference', w.payment_reference || '-'],
-            ['Paid at', w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            [te("Investor"), investor?.full_name || investor?.email || w.investor_id],
+            [te("Type"), w.withdrawal_type],
+            [te("Asset"), w.asset_code],
+            [te("Amount"), `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
+            [te("Investor note"), w.note || '-'],
+            [te("Admin note"), w.admin_note || '-'],
+            [te("Payment reference"), w.payment_reference || '-'],
+            [te("Paid at"), w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
           ],
         },
       ],
@@ -273,21 +275,21 @@ function InvestorProfileContent() {
     const upTo = entries.filter((e) => day(e.created_at) <= asOf)
     void downloadPdf({
       filename: `dmex-statement-${investor.id.slice(0, 8)}-${asOf}.pdf`,
-      title: 'Daily Account Statement',
+      title: te("Daily Account Statement"),
       subtitle: `DMEX - ${investor.full_name || investor.email || investor.id} - ${asOf}`,
-      meta: [['Statement date', asOf], ['Investor ID', investor.id]],
+      meta: [[te("Statement date"), asOf], [te("Investor ID"), investor.id]],
       sections: [
         {
-          title: 'Balance at end of day',
-          columns: ['Balance', 'Amount', 'Unit'],
+          title: te("Balance at end of day"),
+          columns: ['Balance', te("Amount"), te("Unit")],
           rows: [
             ...ASSETS.map((a) => [a.name + ' capital', show(availableBalance(upTo, [], a.code, 'capital'), a.code), a.unit]),
-            ['Profit', usd(availableBalance(upTo, [], 'USD', 'profit')), 'USD'],
+            [te("Profit"), usd(availableBalance(upTo, [], te("USD"), 'profit')), te("USD")],
           ],
         },
         {
-          title: 'Transactions on this date',
-          columns: ['Entry type', 'Asset', 'Category', 'Signed amount', 'Note'],
+          title: te("Transactions on this date"),
+          columns: [te("Entry type"), te("Asset"), te("Category"), te("Signed amount"), te("Note")],
           rows: upTo
             .filter((e) => day(e.created_at) === asOf)
             .map((e) => [
@@ -313,16 +315,15 @@ function InvestorProfileContent() {
   }
 
   if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-10 text-white">Loading investor...</main>
+    return <main className="min-h-screen bg-[#071426] p-10 text-white">{t("Loading investor...")}</main>
   }
 
   if (error && !investor) {
     return (
       <main className="min-h-screen bg-[#071426] p-10 text-white">
-        <p className="text-red-400">{error || 'Investor not found.'}</p>
+        <p className="text-red-400">{error || t("Investor not found.")}</p>
         <button onClick={() => router.push('/admin/investors')} className="mt-5 text-[#d4b46a]">
-          Back to Investors
-        </button>
+          {t("Back to Investors")} </button>
       </main>
     )
   }
@@ -332,20 +333,19 @@ function InvestorProfileContent() {
   return (
     <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
       <button onClick={() => router.push('/admin/investors')} className="mb-8 text-[#d4b46a]">
-        &lt;- Back to Investors
-      </button>
+        {t("<- Back to Investors")} </button>
 
-      <h1 className="text-3xl font-bold text-[#d4b46a]">Investor Profile</h1>
+      <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Investor Profile")}</h1>
 
       {error && <p className="mt-4 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
 
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-semibold">{investor.full_name || 'Unnamed Investor'}</h2>
-            <p className="mt-2 text-sm text-slate-400">Investor ID: {investor.id}</p>
+            <h2 className="text-2xl font-semibold">{investor.full_name || t("Unnamed Investor")}</h2>
+            <p className="mt-2 text-sm text-slate-400">{t("Investor ID:")} {investor.id}</p>
             <p className="mt-1 text-slate-400">
-              Registered: {new Date(investor.created_at).toLocaleDateString()}
+              {t("Registered:")} {new Date(investor.created_at).toLocaleDateString()}
             </p>
           </div>
 
@@ -355,7 +355,7 @@ function InvestorProfileContent() {
                 investor.is_active ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'
               }`}
             >
-              {investor.is_active ? 'Active' : 'Inactive'}
+              {investor.is_active ? t('Active') : t('Inactive')}
             </span>
             <button
               onClick={toggleActive}
@@ -370,15 +370,14 @@ function InvestorProfileContent() {
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-[#d4b46a]">Available profit</h2>
+            <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Available profit")}</h2>
             <p className="mt-2 text-3xl font-bold tabular-nums text-[#d4b46a]">
-              {show(profit, 'USD')} USD
-            </p>
+              {show(profit, "USD")} {"USD"} </p>
           </div>
           <div className="flex items-center gap-2">
             <input
               type="date"
-              aria-label="Statement date"
+              aria-label={t("Statement date")}
               value={statementDate}
               onChange={(e) => e.target.value && setStatementDate(e.target.value)}
               className="rounded-lg border border-slate-600 bg-[#071426] p-2 text-sm [color-scheme:dark]"
@@ -387,13 +386,12 @@ function InvestorProfileContent() {
               onClick={exportStatement}
               className="rounded-lg border border-[#c5a45e]/40 px-3 py-2 text-sm text-[#d4b46a]"
             >
-              Daily PDF
-            </button>
+              {t("Daily PDF")} </button>
           </div>
         </div>
       </section>
 
-      <h2 className="mt-10 text-xl font-semibold text-[#d4b46a]">Capital balances</h2>
+      <h2 className="mt-10 text-xl font-semibold text-[#d4b46a]">{t("Capital balances")}</h2>
       <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {ASSETS.map((asset) => {
           const st = adjustRef.current[asset.code] || emptyAdjust()
@@ -423,7 +421,7 @@ function InvestorProfileContent() {
                 }}
                 className="mt-4 text-xs text-[#d4b46a] underline underline-offset-4 hover:text-white"
               >
-                {st.open ? 'Hide adjustment' : 'Adjust capital'}
+                {st.open ? t("Hide adjustment") : t("Adjust capital")}
               </button>
               {st.open && (
                 <form
@@ -447,14 +445,14 @@ function InvestorProfileContent() {
                       }
                       className="rounded-lg border border-slate-600 bg-[#071426] p-2 text-sm text-white"
                     >
-                      <option value="increase">Increase</option>
-                      <option value="decrease">Decrease</option>
+                      <option value="increase">{t("Increase")}</option>
+                      <option value="decrease">{t("Decrease")}</option>
                     </select>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      placeholder="Amount"
+                      placeholder={t("Amount")}
                       value={st.amount}
                       onChange={(e) =>
                         setAdjust((prev) => ({
@@ -466,7 +464,7 @@ function InvestorProfileContent() {
                     />
                   </div>
                   <textarea
-                    placeholder="Description (optional)"
+                    placeholder={t("Description (optional)")}
                     value={st.description}
                     onChange={(e) =>
                       setAdjust((prev) => ({
@@ -482,7 +480,7 @@ function InvestorProfileContent() {
                     disabled={st.loading}
                     className="rounded-lg bg-[#d4b46a] px-4 py-2 font-semibold text-[#071426] disabled:opacity-50"
                   >
-                    {st.loading ? 'Recording...' : 'Record adjustment'}
+                    {st.loading ? 'Recording...' : t("Record adjustment")}
                   </button>
                   {st.error && <p className="text-xs text-red-400">{st.error}</p>}
                   {st.message && <p className="text-xs text-green-400">{st.message}</p>}
@@ -494,21 +492,21 @@ function InvestorProfileContent() {
       </div>
 
       <section className="mt-10 rounded-xl border border-slate-700 bg-[#10243b] p-6">
-        <h2 className="text-xl font-semibold text-[#d4b46a]">Recent transactions</h2>
+        <h2 className="text-xl font-semibold text-[#d4b46a]">{t("Recent transactions")}</h2>
         {entries.length === 0 ? (
-          <p className="mt-4 text-slate-400">No ledger entries recorded for this investor.</p>
+          <p className="mt-4 text-slate-400">{t("No ledger entries recorded for this investor.")}</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
               <thead className="text-slate-400">
                 <tr>
-                  <th className="p-2">Date</th>
-                  <th className="p-2">Type</th>
-                  <th className="p-2">Asset</th>
-                  <th className="p-2">Category</th>
-                  <th className="p-2">Amount</th>
-                  <th className="p-2">Note</th>
-                  <th className="p-2">PDF</th>
+                  <th className="p-2">{t("Date")}</th>
+                  <th className="p-2">{t("Type")}</th>
+                  <th className="p-2">{t("Asset")}</th>
+                  <th className="p-2">{t("Category")}</th>
+                  <th className="p-2">{t("Amount")}</th>
+                  <th className="p-2">{t("Note")}</th>
+                  <th className="p-2">{t("PDF")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -528,8 +526,7 @@ function InvestorProfileContent() {
                         onClick={() => ledgerEntryPdf(e)}
                         className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]"
                       >
-                        PDF
-                      </button>
+                        {t("PDF")} </button>
                     </td>
                   </tr>
                 ))}
@@ -540,9 +537,9 @@ function InvestorProfileContent() {
       </section>
 
       <section className="mt-8 rounded-xl border border-slate-700 bg-[#10243b] p-6">
-        <h2 className="text-xl font-semibold text-[#d4b46a]">Withdrawal requests</h2>
+        <h2 className="text-xl font-semibold text-[#d4b46a]">{t("Withdrawal requests")}</h2>
         {withdrawals.length === 0 ? (
-          <p className="mt-4 text-slate-400">No withdrawal requests.</p>
+          <p className="mt-4 text-slate-400">{t("No withdrawal requests.")}</p>
         ) : (
           <ul className="mt-4 divide-y divide-slate-700">
             {withdrawals.map((w) => (
@@ -557,8 +554,7 @@ function InvestorProfileContent() {
                     onClick={() => withdrawalPdf(w)}
                     className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]"
                   >
-                    PDF
-                  </button>
+                    {t("PDF")} </button>
                 </span>
               </li>
             ))}
@@ -567,14 +563,13 @@ function InvestorProfileContent() {
       </section>
 
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-        <h2 className="text-xl font-semibold text-[#d4b46a]">AI Investment Assistant (Nemotron 3 Ultra)</h2>
+        <h2 className="text-xl font-semibold text-[#d4b46a]">{t("AI Investment Assistant (Nemotron 3 Ultra)")}</h2>
         <p className="mt-2 text-sm text-slate-400">
-          Ask about your portfolio, balances, or precious metals investing.
-        </p>
+          {t("Ask about your portfolio, balances, or precious metals investing.")} </p>
 
         <div className="mt-4 max-w-2xl space-y-3">
           {aiMessages.length === 0 ? (
-            <p className="text-slate-500 italic">No messages yet. Ask something above!</p>
+            <p className="text-slate-500 italic">{t("No messages yet. Ask something above!")}</p>
           ) : (
             <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
               {aiMessages.map((m, i) => (
@@ -603,7 +598,7 @@ function InvestorProfileContent() {
         >
           <input
             type="text"
-            placeholder="Ask about your portfolio..."
+            placeholder={t("Ask about your portfolio...")}
             value={aiInput}
             onChange={(e) => setAiInput(e.target.value)}
             disabled={aiLoading}
@@ -618,13 +613,14 @@ function InvestorProfileContent() {
           </button>
         </form>
 
-        {aiLoading && <p className="mt-2 text-xs text-slate-400">Nemotron 3 Ultra is thinking...</p>}
+        {aiLoading && <p className="mt-2 text-xs text-slate-400">{t("Nemotron 3 Ultra is thinking...")}</p>}
       </section>
     </main>
   )
 }
 
 export default function InvestorProfilePage() {
+  useLanguage()
   return (
     <Suspense
       fallback={<main className="min-h-screen bg-[#071426] p-10 text-white">Loading investor profile...</main>}

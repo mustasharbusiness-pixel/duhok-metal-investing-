@@ -1,5 +1,7 @@
 'use client'
 
+import { t, useLanguage } from '@/lib/i18n'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -13,6 +15,7 @@ type Investor = {
 }
 
 export default function InvestorsPage() {
+  useLanguage()
   const router = useRouter()
   const [investors, setInvestors] = useState<Investor[]>([])
   const [loading, setLoading] = useState(true)
@@ -85,7 +88,7 @@ export default function InvestorsPage() {
         await supabase.auth.getSession()
 
       if (sessionError || !session) {
-        throw new Error('Your session has expired. Please sign in again.')
+        throw new Error(t("Your session has expired. Please sign in again."))
       }
 
       const response = await fetch('/api/admin/invite-investor', {
@@ -103,15 +106,15 @@ export default function InvestorsPage() {
       const result = await response.json()
 
       if (!response.ok) {
-        throw new Error(result.error || 'Invitation failed.')
+        throw new Error(result.error || t("Invitation failed."))
       }
 
-      setMessage('Invitation sent successfully.')
+      setMessage(t("Invitation sent successfully."))
       setFullName('')
       setEmail('')
       await loadInvestors()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.')
+      setError(err instanceof Error ? err.message : t("Something went wrong."))
     } finally {
       setSending(false)
     }
@@ -123,26 +126,22 @@ export default function InvestorsPage() {
         onClick={() => router.push('/admin')}
         className="mb-8 text-sm text-[#d4b46a]"
       >
-        &lt;- Back to Dashboard
-      </button>
+        {t("<- Back to Dashboard")} </button>
 
       <h1 className="text-3xl font-bold text-[#d4b46a]">
-        Investors Management
-      </h1>
+        {t("Investors Management")} </h1>
 
       <p className="mt-2 text-slate-400">
-        Manage investor accounts and invitations.
-      </p>
+        {t("Manage investor accounts and invitations.")} </p>
 
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
         <h2 className="text-xl font-semibold text-[#d4b46a]">
-          Add New Investor
-        </h2>
+          {t("Add New Investor")} </h2>
 
         <form onSubmit={sendInvitation} className="mt-5 grid gap-4 md:grid-cols-2">
           <input
             type="text"
-            placeholder="Full Name"
+            placeholder={t("Full Name")}
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             required
@@ -151,7 +150,7 @@ export default function InvestorsPage() {
 
           <input
             type="email"
-            placeholder="Email Address"
+            placeholder={t("Email Address")}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -163,7 +162,7 @@ export default function InvestorsPage() {
             disabled={sending}
             className="rounded-lg bg-[#d4b46a] px-5 py-3 font-semibold text-[#071426] disabled:opacity-50 md:col-span-2"
           >
-            {sending ? 'Sending Invitation...' : 'Send Invitation'}
+            {sending ? t("Sending Invitation...") : t("Send Invitation")}
           </button>
         </form>
 
@@ -178,7 +177,7 @@ export default function InvestorsPage() {
 
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-5">
         <div className="flex justify-between">
-          <span className="text-slate-300">Total Investors</span>
+          <span className="text-slate-300">{t("Total Investors")}</span>
           <span className="text-2xl font-bold text-[#d4b46a]">
             {investors.length}
           </span>
@@ -187,18 +186,18 @@ export default function InvestorsPage() {
 
       <div className="mt-8 overflow-x-auto rounded-xl border border-slate-700">
         {loading ? (
-          <p className="p-6 text-slate-400">Loading investors...</p>
+          <p className="p-6 text-slate-400">{t("Loading investors...")}</p>
         ) : error && investors.length === 0 ? (
           <p className="p-6 text-red-400">{error}</p>
         ) : (
           <table className="w-full min-w-[650px] text-left text-sm">
             <thead className="bg-[#10243b] text-[#d4b46a]">
               <tr>
-                <th className="p-4">Investor</th>
-                <th className="p-4">Role</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Created</th>
-                <th className="p-4">Details</th>
+                <th className="p-4">{t("Investor")}</th>
+                <th className="p-4">{t("Role")}</th>
+                <th className="p-4">{t("Status")}</th>
+                <th className="p-4">{t("Created")}</th>
+                <th className="p-4">{t("Details")}</th>
               </tr>
             </thead>
             <tbody>
@@ -207,7 +206,7 @@ export default function InvestorsPage() {
                   <td className="p-4">{investor.full_name || 'Unnamed'}</td>
                   <td className="p-4">{investor.role}</td>
                   <td className="p-4">
-                    {investor.is_active ? 'Active' : 'Inactive'}
+                    {investor.is_active ? t('Active') : t('Inactive')}
                   </td>
                   <td className="p-4">
                     {new Date(investor.created_at).toLocaleDateString()}
@@ -217,8 +216,7 @@ export default function InvestorsPage() {
                       onClick={() => router.push(`/admin/investors/${investor.id}`)}
                       className="rounded-lg bg-[#d4b46a] px-4 py-2 font-semibold text-[#071426]"
                     >
-                      View Profile
-                    </button>
+                      {t("View Profile")} </button>
                   </td>
                 </tr>
               ))}

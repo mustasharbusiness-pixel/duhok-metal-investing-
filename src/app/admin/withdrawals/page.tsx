@@ -1,5 +1,7 @@
 'use client'
 
+import { t, te, useLanguage } from '@/lib/i18n'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -15,6 +17,7 @@ const field = 'w-full rounded-lg border border-slate-600 bg-[#071426] p-3 text-w
 const btn = 'rounded-lg bg-[#d4b46a] px-4 py-3 font-semibold text-[#071426] disabled:opacity-50'
 
 export default function AdminWithdrawalsPage() {
+  useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [rows, setRows] = useState<Row[]>([])
@@ -85,7 +88,7 @@ export default function AdminWithdrawalsPage() {
     setAction(null)
     setMessage(
       decision === 'pay'
-        ? 'Payment confirmed and investor ledger debited once.'
+        ? t("Payment confirmed and investor ledger debited once.")
         : `Request ${decision}d.`,
     )
     await loadRows()
@@ -94,27 +97,27 @@ export default function AdminWithdrawalsPage() {
   function withdrawalPdf(w: Row) {
     void downloadPdf({
       filename: `dmex-withdrawal-${w.id.slice(0, 8)}.pdf`,
-      title: 'Withdrawal Request Receipt',
-      subtitle: 'DMEX - Investor withdrawal',
+      title: te("Withdrawal Request Receipt"),
+      subtitle: te("DMEX - Investor withdrawal"),
       meta: [
-        ['Request ID', w.id],
-        ['Date', new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-        ['Status', w.status],
+        [te("Request ID"), w.id],
+        [te("Date"), new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Status"), w.status],
       ],
       sections: [
         {
-          title: 'Withdrawal details',
+          title: te("Withdrawal details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Investor', w.investor_name || w.investor_email || w.investor_id],
-            ['Type', w.withdrawal_type],
-            ['Asset', w.asset_code],
-            ['Amount', `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
-            ['Investor note', w.note || '-'],
-            ['Admin note', w.admin_note || '-'],
-            ['Payment reference', w.payment_reference || '-'],
-            ['Processed at', w.processed_at ? new Date(w.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
-            ['Paid at', w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            [te("Investor"), w.investor_name || w.investor_email || w.investor_id],
+            [te("Type"), w.withdrawal_type],
+            [te("Asset"), w.asset_code],
+            [te("Amount"), `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
+            [te("Investor note"), w.note || '-'],
+            [te("Admin note"), w.admin_note || '-'],
+            [te("Payment reference"), w.payment_reference || '-'],
+            [te("Processed at"), w.processed_at ? new Date(w.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            [te("Paid at"), w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
           ],
         },
       ],
@@ -124,11 +127,11 @@ export default function AdminWithdrawalsPage() {
   function exportPdf() {
     void downloadPdf({
       filename: `dmex-withdrawals-${day(new Date())}.pdf`,
-      title: 'Withdrawal Requests Report',
+      title: te("Withdrawal Requests Report"),
       subtitle: `DMEX - ${visible.length} request(s)`,
       sections: [
         {
-          columns: ['Date', 'Investor', 'Type', 'Asset', 'Amount', 'Status', 'Note', 'Payment ref'],
+          columns: [te("Date"), te("Investor"), te("Type"), te("Asset"), te("Amount"), te("Status"), te("Note"), te("Payment ref")],
           rows: visible.map((r) => [
             day(r.created_at),
             r.investor_name || r.investor_email || r.investor_id,
@@ -149,28 +152,25 @@ export default function AdminWithdrawalsPage() {
   const approvedCount = rows.filter((r) => r.status === 'approved').length
 
   if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">Loading withdrawal requests...</main>
+    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading withdrawal requests...")}</main>
   }
 
   return (
     <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
       <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        &lt;- Back to Dashboard
-      </button>
+        {t("<- Back to Dashboard")} </button>
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">Withdrawal Requests</h1>
+          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Withdrawal Requests")}</h1>
           <p className="mt-2 text-slate-400">
-            {pendingCount} pending review &middot; {approvedCount} approved awaiting payment
-          </p>
+            {pendingCount} {t("pending review ·")} {approvedCount} {t("approved awaiting payment")} </p>
         </div>
         <button
           onClick={exportPdf}
           className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
         >
-          Export PDF
-        </button>
+          {t("Export PDF")} </button>
       </div>
 
       {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
@@ -185,26 +185,26 @@ export default function AdminWithdrawalsPage() {
               filter === s ? 'border-[#d4b46a] bg-[#d4b46a] text-[#071426]' : 'border-slate-600 text-slate-300'
             }`}
           >
-            {s}
+            {t(s)}
           </button>
         ))}
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
         {visible.length === 0 ? (
-          <p className="p-6 text-slate-400">No withdrawal requests found.</p>
+          <p className="p-6 text-slate-400">{t("No withdrawal requests found.")}</p>
         ) : (
           <table className="w-full min-w-[1000px] text-left text-sm">
             <thead className="bg-[#10243b] text-[#d4b46a]">
               <tr>
-                <th className="p-4">Date</th>
-                <th className="p-4">Investor</th>
-                <th className="p-4">Type</th>
-                <th className="p-4">Amount</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Note</th>
-                <th className="p-4">Payment ref</th>
-                <th className="p-4">Review</th>
+                <th className="p-4">{t("Date")}</th>
+                <th className="p-4">{t("Investor")}</th>
+                <th className="p-4">{t("Type")}</th>
+                <th className="p-4">{t("Amount")}</th>
+                <th className="p-4">{t("Status")}</th>
+                <th className="p-4">{t("Note")}</th>
+                <th className="p-4">{t("Payment ref")}</th>
+                <th className="p-4">{t("Review")}</th>
               </tr>
             </thead>
             <tbody>
@@ -224,35 +224,29 @@ export default function AdminWithdrawalsPage() {
                       {w.status === 'pending' && (
                         <>
                           <button onClick={() => openAction(w, 'approve')} className="rounded-lg bg-[#d4b46a] px-3 py-1.5 text-xs font-semibold text-[#071426]">
-                            Approve
-                          </button>
+                            {t("Approve")} </button>
                           <button onClick={() => openAction(w, 'reject')} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-400">
-                            Reject
-                          </button>
+                            {t("Reject")} </button>
                           <button onClick={() => openAction(w, 'cancel')} className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300">
-                            Cancel
-                          </button>
+                            {t("Cancel")} </button>
                         </>
                       )}
                       {w.status === 'approved' && (
                         <>
                           <button onClick={() => openAction(w, 'pay')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
-                            Confirm payment
-                          </button>
+                            {t("Confirm payment")} </button>
                           <button onClick={() => openAction(w, 'cancel')} className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300">
-                            Cancel
-                          </button>
+                            {t("Cancel")} </button>
                         </>
                       )}
                       {['paid', 'rejected', 'cancelled'].includes(w.status) && (
-                        <span className="text-xs text-slate-500">Final</span>
+                        <span className="text-xs text-slate-500">{t("Final")}</span>
                       )}
                       <button
                         onClick={() => withdrawalPdf(w)}
                         className="rounded border border-[#c5a45e]/40 px-3 py-1.5 text-xs text-[#d4b46a]"
                       >
-                        PDF
-                      </button>
+                        {t("PDF")} </button>
                     </div>
                   </td>
                 </tr>
@@ -262,15 +256,13 @@ export default function AdminWithdrawalsPage() {
         )}
       </div>
       <p className="mt-4 text-xs text-slate-500">
-        Requested amounts are reserved while pending or approved. The investor ledger is debited exactly once when
-        payment is confirmed with a payment reference.
-      </p>
+        {t("Requested amounts are reserved while pending or approved. The investor ledger is debited exactly once when payment is confirmed with a payment reference.")} </p>
 
       {action && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className={`${panel} w-full max-w-lg`}>
             <h2 className="text-xl font-semibold text-[#d4b46a]">
-              {action.decision === 'pay' ? 'Confirm withdrawal payment' : `${action.decision} withdrawal request`}
+              {action.decision === 'pay' ? t("Confirm withdrawal payment") : t(`${action.decision} withdrawal request`)}
             </h2>
             <p className="mt-2 text-sm text-slate-300">
               {action.row.investor_name || action.row.investor_email || action.row.investor_id} &middot;{' '}
@@ -279,15 +271,13 @@ export default function AdminWithdrawalsPage() {
 
             <div className="mt-5 grid gap-4">
               <label className="block text-sm text-slate-300">
-                Admin note (optional)
-                <textarea className={`${field} mt-2`} rows={2} value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
+                {t("Admin note (optional)")} <textarea className={`${field} mt-2`} rows={2} value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
               </label>
 
               {action.decision === 'pay' && (
                 <>
                   <label className="block text-sm text-slate-300">
-                    Payment reference / transfer ID (required)
-                    <input className={`${field} mt-2`} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
+                    {t("Payment reference / transfer ID (required)")} <input className={`${field} mt-2`} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
                   </label>
                   <label className="flex items-start gap-3 text-sm text-slate-300">
                     <input
@@ -296,7 +286,7 @@ export default function AdminWithdrawalsPage() {
                       checked={paidConfirmed}
                       onChange={(e) => setPaidConfirmed(e.target.checked)}
                     />
-                    <span>I have verified that the funds were sent and want to debit the investor ledger once.</span>
+                    <span>{t("I have verified that the funds were sent and want to debit the investor ledger once.")}</span>
                   </label>
                 </>
               )}
@@ -304,8 +294,7 @@ export default function AdminWithdrawalsPage() {
 
             <div className="mt-6 flex justify-end gap-3">
               <button onClick={() => setAction(null)} className="rounded-lg border border-slate-600 px-4 py-2 text-sm">
-                Back
-              </button>
+                {t("Back")} </button>
               <button
                 onClick={submitAction}
                 disabled={busy || (action.decision === 'pay' && (!paidConfirmed || !paymentReference.trim()))}

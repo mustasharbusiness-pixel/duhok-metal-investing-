@@ -1,5 +1,7 @@
 'use client'
 
+import { t, useLanguage } from '@/lib/i18n'
+
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -17,6 +19,7 @@ type Asset = {
 }
 
 export default function AdminAssetsPage() {
+  useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('admin')
   const [assets, setAssets] = useState<Asset[]>([])
@@ -69,7 +72,7 @@ export default function AdminAssetsPage() {
     if (insertError) {
       setError(insertError.message)
     } else {
-      setMessage('Asset added.')
+      setMessage(t("Asset added."))
       setCode('')
       setName('')
       setUnit('')
@@ -101,55 +104,54 @@ export default function AdminAssetsPage() {
   }
 
   if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">Loading assets...</main>
+    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading assets...")}</main>
   }
 
   return (
     <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
       <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        &lt;- Back to Dashboard
-      </button>
+        {t("<- Back to Dashboard")} </button>
 
-      <h1 className="text-3xl font-bold text-[#d4b46a]">Assets Management</h1>
-      <p className="mt-2 text-slate-400">Manage registered assets and units.</p>
+      <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Assets Management")}</h1>
+      <p className="mt-2 text-slate-400">{t("Manage registered assets and units.")}</p>
 
       {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
       {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
 
       <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-        <h2 className="text-xl font-semibold text-[#d4b46a]">Add Asset</h2>
+        <h2 className="text-xl font-semibold text-[#d4b46a]">{t("Add Asset")}</h2>
         <form onSubmit={addAsset} className="mt-5 grid gap-4 md:grid-cols-3">
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3 uppercase"
-            placeholder="Code (e.g. XAU)"
+            placeholder={t("Code (e.g. XAU)")}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
           />
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-            placeholder="Name (e.g. Gold)"
+            placeholder={t("Name (e.g. Gold)")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-            placeholder="Unit (e.g. Gram)"
+            placeholder={t("Unit (e.g. Gram)")}
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
             required
           />
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-            placeholder="Short unit (e.g. g)"
+            placeholder={t("Short unit (e.g. g)")}
             value={shortUnit}
             onChange={(e) => setShortUnit(e.target.value)}
             required
           />
           <input
             className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-            placeholder="Purpose (optional)"
+            placeholder={t("Purpose (optional)")}
             value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
           />
@@ -158,7 +160,7 @@ export default function AdminAssetsPage() {
             type="number"
             min="0"
             max="8"
-            placeholder="Decimals"
+            placeholder={t("Decimals")}
             value={decimals}
             onChange={(e) => setDecimals(e.target.value)}
             required
@@ -168,8 +170,7 @@ export default function AdminAssetsPage() {
             disabled={busy}
             className="rounded-lg bg-[#d4b46a] px-5 py-3 font-semibold text-[#071426] disabled:opacity-50 md:col-span-3"
           >
-            Add Asset
-          </button>
+            {t("Add Asset")} </button>
         </form>
       </section>
 
@@ -177,14 +178,14 @@ export default function AdminAssetsPage() {
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-[#10243b] text-[#d4b46a]">
             <tr>
-              <th className="p-4">Code</th>
-              <th className="p-4">Name</th>
-              <th className="p-4">Unit</th>
-              <th className="p-4">Short</th>
-              <th className="p-4">Decimals</th>
-              <th className="p-4">Purpose</th>
-              <th className="p-4">Status</th>
-              <th className="p-4">Action</th>
+              <th className="p-4">{t("Code")}</th>
+              <th className="p-4">{t("Name")}</th>
+              <th className="p-4">{t("Unit")}</th>
+              <th className="p-4">{t("Short")}</th>
+              <th className="p-4">{t("Decimals")}</th>
+              <th className="p-4">{t("Purpose")}</th>
+              <th className="p-4">{t("Status")}</th>
+              <th className="p-4">{t("Action")}</th>
             </tr>
           </thead>
           <tbody>
@@ -202,7 +203,7 @@ export default function AdminAssetsPage() {
                       asset.is_active ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'
                     }`}
                   >
-                    {asset.is_active ? 'Active' : 'Inactive'}
+                    {asset.is_active ? t('Active') : t('Inactive')}
                   </span>
                 </td>
                 <td className="p-4">

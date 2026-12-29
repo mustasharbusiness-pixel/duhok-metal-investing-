@@ -1,5 +1,7 @@
 'use client'
 
+import { t, te, useLanguage } from '@/lib/i18n'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -37,6 +39,7 @@ type Allocation = {
 }
 
 export default function InvestorPage() {
+  useLanguage()
   const router = useRouter()
   const { session, loading: authLoading } = useRoleGuard('investor')
   const [entries, setEntries] = useState<LedgerEntry[]>([])
@@ -44,7 +47,7 @@ export default function InvestorPage() {
   const [operations, setOperations] = useState<OperationHistory[]>([])
   const [allocations, setAllocations] = useState<Allocation[]>([])
   const [withdrawType, setWithdrawType] = useState<'profit' | 'capital'>('profit')
-  const [withdrawAsset, setWithdrawAsset] = useState('USD')
+  const [withdrawAsset, setWithdrawAsset] = useState("USD")
   const [withdrawAmount, setWithdrawAmount] = useState('')
   const [withdrawNote, setWithdrawNote] = useState('')
   const [withdrawBusy, setWithdrawBusy] = useState(false)
@@ -92,7 +95,7 @@ export default function InvestorPage() {
       setDate((current) => current || day(new Date()))
       setError('')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load your account.')
+      setError(e instanceof Error ? e.message : t("Could not load your account."))
     } finally {
       setLoading(false)
     }
@@ -111,26 +114,26 @@ export default function InvestorPage() {
   function ledgerEntryPdf(e: LedgerEntry) {
     void downloadPdf({
       filename: `dmex-transaction-${e.id.slice(0, 8)}.pdf`,
-      title: 'Transaction Receipt',
-      subtitle: 'DMEX - Investor ledger entry',
+      title: te("Transaction Receipt"),
+      subtitle: te("DMEX - Investor ledger entry"),
       meta: [
-        ['Entry ID', e.id],
-        ['Date', new Date(e.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Entry ID"), e.id],
+        [te("Date"), new Date(e.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
       ],
       sections: [
         {
-          title: 'Transaction details',
+          title: te("Transaction details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Investor ID', e.investor_id],
-            ['Entry type', e.entry_type.replaceAll('_', ' ')],
-            ['Balance category', e.balance_category],
-            ['Asset', e.asset_code],
+            [te("Investor ID"), e.investor_id],
+            [te("Entry type"), e.entry_type.replaceAll('_', ' ')],
+            [te("Balance category"), e.balance_category],
+            [te("Asset"), e.asset_code],
             ['Direction', e.direction],
-            ['Amount', `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.asset_code}`],
-            ['Reference', e.reference || '-'],
-            ['Operation ID', e.operation_id || '-'],
-            ['Description', e.description || '-'],
+            [te("Amount"), `${e.direction === 'increase' ? '+' : '-'}${show(Number(e.amount), e.asset_code)} ${e.asset_code}`],
+            [te("Reference"), e.reference || '-'],
+            [te("Operation ID"), e.operation_id || '-'],
+            [te("Description"), e.description || '-'],
           ],
         },
       ],
@@ -140,25 +143,25 @@ export default function InvestorPage() {
   function withdrawalPdf(w: WithdrawalRequest) {
     void downloadPdf({
       filename: `dmex-withdrawal-${w.id.slice(0, 8)}.pdf`,
-      title: 'Withdrawal Request Receipt',
-      subtitle: 'DMEX - Investor withdrawal',
+      title: te("Withdrawal Request Receipt"),
+      subtitle: te("DMEX - Investor withdrawal"),
       meta: [
-        ['Request ID', w.id],
-        ['Date', new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-        ['Status', w.status],
+        [te("Request ID"), w.id],
+        [te("Date"), new Date(w.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Status"), w.status],
       ],
       sections: [
         {
-          title: 'Withdrawal details',
+          title: te("Withdrawal details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Type', w.withdrawal_type],
-            ['Asset', w.asset_code],
-            ['Amount', `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
-            ['Note', w.note || '-'],
-            ['Admin note', w.admin_note || '-'],
-            ['Payment reference', w.payment_reference || '-'],
-            ['Paid at', w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            [te("Type"), w.withdrawal_type],
+            [te("Asset"), w.asset_code],
+            [te("Amount"), `${show(Number(w.amount), w.asset_code)} ${w.asset_code}`],
+            [te("Note"), w.note || '-'],
+            [te("Admin note"), w.admin_note || '-'],
+            [te("Payment reference"), w.payment_reference || '-'],
+            [te("Paid at"), w.paid_at ? new Date(w.paid_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
           ],
         },
       ],
@@ -170,21 +173,21 @@ export default function InvestorPage() {
     const upTo = entries.filter((e) => day(e.created_at) <= date)
     void downloadPdf({
       filename: `dmex-daily-statement-${date}.pdf`,
-      title: 'Daily Account Statement',
+      title: te("Daily Account Statement"),
       subtitle: `DMEX - ${session.fullName || session.email} - ${date}`,
-      meta: [['Statement date', date], ['Investor ID', session.userId]],
+      meta: [[te("Statement date"), date], [te("Investor ID"), session.userId]],
       sections: [
         {
-          title: 'Balance at end of day',
-          columns: ['Balance', 'Amount', 'Unit'],
+          title: te("Balance at end of day"),
+          columns: ['Balance', te("Amount"), te("Unit")],
           rows: [
             ...ASSETS.map((a) => [a.name + ' capital', show(availableBalance(upTo, [], a.code, 'capital'), a.code), a.unit]),
-            ['Profit', usd(availableBalance(upTo, [], 'USD', 'profit')), 'USD'],
+            [te("Profit"), usd(availableBalance(upTo, [], te("USD"), 'profit')), te("USD")],
           ],
         },
         {
-          title: 'Transactions on this date',
-          columns: ['Entry type', 'Asset', 'Category', 'Signed amount', 'Note'],
+          title: te("Transactions on this date"),
+          columns: [te("Entry type"), te("Asset"), te("Category"), te("Signed amount"), te("Note")],
           rows: upTo
             .filter((e) => day(e.created_at) === date)
             .map((e) => [
@@ -206,11 +209,11 @@ export default function InvestorPage() {
     setError('')
     const amount = Number(withdrawAmount)
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('Please enter an amount greater than 0.')
+      setError(t("Please enter an amount greater than 0."))
       setWithdrawBusy(false)
       return
     }
-    const code = withdrawType === 'profit' ? 'USD' : withdrawAsset
+    const code = withdrawType === 'profit' ? "USD" : withdrawAsset
     const { error: rpcError } = await supabase.rpc('submit_withdrawal_request', {
       p_asset_code: code,
       p_amount: amount,
@@ -222,7 +225,7 @@ export default function InvestorPage() {
       setError(rpcError.message)
       return
     }
-    setWithdrawMessage('Withdrawal request submitted. The amount is reserved while pending or approved.')
+    setWithdrawMessage(t("Withdrawal request submitted. The amount is reserved while pending or approved."))
     setWithdrawAmount('')
     setWithdrawNote('')
     if (session) await load(session.userId)
@@ -234,7 +237,7 @@ export default function InvestorPage() {
     const { error: rpcError } = await supabase.rpc('cancel_own_withdrawal_request', { p_request_id: id })
     if (rpcError) setError(rpcError.message)
     else {
-      setWithdrawMessage('Withdrawal request cancelled and reservation released.')
+      setWithdrawMessage(t("Withdrawal request cancelled and reservation released."))
       if (session) await load(session.userId)
     }
   }
@@ -245,17 +248,17 @@ export default function InvestorPage() {
   }
 
   if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">Loading your account...</main>
+    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading your account...")}</main>
   }
 
-  const profit = availableBalance(entries, withdrawals, 'USD', 'profit')
+  const profit = availableBalance(entries, withdrawals, "USD", 'profit')
 
   return (
     <main className="min-h-screen bg-[#071426] px-5 py-6 text-white">
       <div className="mx-auto max-w-2xl">
         <header className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-[#d4b46a]">DMEX</h1>
+            <h1 className="text-2xl font-bold text-[#d4b46a]">{t("DMEX")}</h1>
             <p className="text-slate-300">{session?.fullName}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -263,11 +266,9 @@ export default function InvestorPage() {
               onClick={() => router.push('/investor/deposit')}
               className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a] hover:bg-[#10243b]"
             >
-              Deposit
-            </button>
+              {t("Deposit")} </button>
             <button onClick={logout} className="rounded-lg border border-slate-600 px-4 py-2 text-sm">
-              Sign out
-            </button>
+              {t("Sign out")} </button>
           </div>
         </header>
 
@@ -275,14 +276,14 @@ export default function InvestorPage() {
         {withdrawMessage && <p className="mt-4 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{withdrawMessage}</p>}
 
         <section className="mt-8 border-y border-[#c5a45e]/40 py-6">
-          <h2 className="text-slate-400">Available profit</h2>
-          <p className="mt-1 text-4xl font-bold tabular-nums text-[#d4b46a]">{usd(profit)} USD</p>
-          {reserved('USD', 'profit') > 0 && (
-            <p className="mt-2 text-sm text-slate-400">{usd(reserved('USD', 'profit'))} USD reserved for withdrawal</p>
+          <h2 className="text-slate-400">{t("Available profit")}</h2>
+          <p className="mt-1 text-4xl font-bold tabular-nums text-[#d4b46a]">{usd(profit)} {"USD"}</p>
+          {reserved("USD", 'profit') > 0 && (
+            <p className="mt-2 text-sm text-slate-400">{usd(reserved("USD", 'profit'))} {t("USD reserved for withdrawal")}</p>
           )}
         </section>
 
-        <h2 className="mt-8 text-lg font-semibold">Your capital</h2>
+        <h2 className="mt-8 text-lg font-semibold">{t("Your capital")}</h2>
         <ul className="divide-y divide-slate-700">
           {ASSETS.map((a) => {
             const available = availableBalance(entries, withdrawals, a.code, 'capital')
@@ -294,7 +295,7 @@ export default function InvestorPage() {
                   <span className="text-xl font-semibold tabular-nums">
                     {show(available, a.code)} {a.unit}
                   </span>
-                  {held > 0 && <span className="block text-sm text-slate-400">{show(held, a.code)} reserved</span>}
+                  {held > 0 && <span className="block text-sm text-slate-400">{show(held, a.code)} {t("reserved")}</span>}
                 </span>
               </li>
             )
@@ -302,7 +303,7 @@ export default function InvestorPage() {
         </ul>
 
         <section className="mt-9">
-          <h2 className="text-lg font-semibold">Operation history</h2>
+          <h2 className="text-lg font-semibold">{t("Operation history")}</h2>
           {operations.length ? (
             <ul className="mt-3 divide-y divide-slate-700">
               {operations.map((op) => (
@@ -321,23 +322,21 @@ export default function InvestorPage() {
             </ul>
           ) : (
             <p className="mt-2 text-sm text-slate-400">
-              Operations in which your capital was eligible will appear here.
-            </p>
+              {t("Operations in which your capital was eligible will appear here.")} </p>
           )}
         </section>
 
         {allocations.length > 0 && (
           <section className="mt-9">
-            <h2 className="text-lg font-semibold">Profit / loss allocations</h2>
+            <h2 className="text-lg font-semibold">{t("Profit / loss allocations")}</h2>
             <ul className="mt-3 divide-y divide-slate-700 text-sm">
               {allocations.slice(0, 20).map((a) => (
                 <li key={a.id} className="flex justify-between gap-3 py-2">
                   <span className="capitalize text-slate-400">
-                    {a.eligible_balance} {a.eligible_asset_code} eligible &middot; {a.status}
+                    {a.eligible_balance} {a.eligible_asset_code} {t("eligible ·")} {a.status}
                   </span>
                   <span className={`tabular-nums ${a.profit_usd >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                    {a.profit_usd >= 0 ? '+' : ''}{usd(a.profit_usd)} USD
-                  </span>
+                    {a.profit_usd >= 0 ? '+' : ''}{usd(a.profit_usd)} {"USD"} </span>
                 </li>
               ))}
             </ul>
@@ -345,7 +344,7 @@ export default function InvestorPage() {
         )}
 
         <section className="mt-9 rounded-xl border border-[#c5a45e]/30 bg-[#10243b] p-5">
-          <h2 className="text-lg font-semibold text-[#d4b46a]">Request a withdrawal</h2>
+          <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Request a withdrawal")}</h2>
           <form onSubmit={submitWithdrawal} className="mt-4 grid gap-3">
             <select
               className="rounded-lg border border-slate-600 bg-[#071426] p-3"
@@ -355,8 +354,8 @@ export default function InvestorPage() {
                 if (e.target.value === 'profit') setWithdrawAsset('USD')
               }}
             >
-              <option value="profit">Profit withdrawal (USD)</option>
-              <option value="capital">Capital withdrawal</option>
+              <option value="profit">{t("Profit withdrawal (USD)")}</option>
+              <option value="capital">{t("Capital withdrawal")}</option>
             </select>
             {withdrawType === 'capital' && (
               <select
@@ -377,25 +376,25 @@ export default function InvestorPage() {
               min="0.000001"
               step="any"
               required
-              placeholder={`Amount (available: ${show(
+              placeholder={t(`Amount (available: ${show(
                 availableBalance(entries, withdrawals, withdrawType === 'profit' ? 'USD' : withdrawAsset, withdrawType),
                 withdrawType === 'profit' ? 'USD' : withdrawAsset,
-              )})`}
+              )})`)}
               value={withdrawAmount}
               onChange={(e) => setWithdrawAmount(e.target.value)}
             />
             <input
               className="rounded-lg border border-slate-600 bg-[#071426] p-3"
-              placeholder="Note (optional)"
+              placeholder={t("Note (optional)")}
               value={withdrawNote}
               onChange={(e) => setWithdrawNote(e.target.value)}
             />
             <button disabled={withdrawBusy} className="rounded-lg bg-[#d4b46a] p-3 font-semibold text-[#071426] disabled:opacity-50">
-              {withdrawBusy ? 'Submitting...' : 'Submit withdrawal request'}
+              {withdrawBusy ? 'Submitting...' : t("Submit withdrawal request")}
             </button>
           </form>
 
-          <h3 className="mt-6 font-semibold">Withdrawal requests</h3>
+          <h3 className="mt-6 font-semibold">{t("Withdrawal requests")}</h3>
           {withdrawals.length ? (
             <ul className="mt-2 divide-y divide-slate-700">
               {withdrawals.map((w) => (
@@ -404,48 +403,44 @@ export default function InvestorPage() {
                     <span className="block capitalize">{w.withdrawal_type} - {w.status}</span>
                     <span className="text-slate-400">{day(w.created_at)}</span>
                     {w.admin_note && <span className="block text-xs text-slate-500">{w.admin_note}</span>}
-                    {w.payment_reference && <span className="block text-xs text-slate-500">Ref: {w.payment_reference}</span>}
+                    {w.payment_reference && <span className="block text-xs text-slate-500">{t("Ref:")} {w.payment_reference}</span>}
                   </span>
                   <span className="flex flex-col items-end gap-1">
                     <span className="tabular-nums">{show(Number(w.amount), w.asset_code)} {w.asset_code}</span>
                     <div className="flex gap-2">
                       {(w.status === 'pending' || w.status === 'approved') && (
                         <button onClick={() => cancelWithdrawal(w.id)} className="text-xs text-amber-300 underline">
-                          Cancel
-                        </button>
+                          {t("Cancel")} </button>
                       )}
                       <button onClick={() => withdrawalPdf(w)} className="text-xs text-[#d4b46a] underline">
-                        PDF
-                      </button>
+                        {t("PDF")} </button>
                     </div>
                   </span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-slate-400">No withdrawal requests.</p>
+            <p className="mt-2 text-sm text-slate-400">{t("No withdrawal requests.")}</p>
           )}
         </section>
 
-        <h2 className="mt-8 text-lg font-semibold">Daily PDF statement</h2>
+        <h2 className="mt-8 text-lg font-semibold">{t("Daily PDF statement")}</h2>
         <div className="mt-3 flex gap-3">
           <input
             type="date"
-            aria-label="Statement date"
+            aria-label={t("Statement date")}
             value={date}
             onChange={(e) => e.target.value && setDate(e.target.value)}
             className="min-w-0 flex-1 rounded-lg border border-slate-600 bg-[#10243b] p-3 [color-scheme:dark]"
           />
           <button onClick={saveReport} className="rounded-lg bg-[#c5a45e] px-5 font-semibold text-[#071426]">
-            Download PDF
-          </button>
+            {t("Download PDF")} </button>
         </div>
 
-        <h2 className="mt-8 text-lg font-semibold">History</h2>
+        <h2 className="mt-8 text-lg font-semibold">{t("History")}</h2>
         {entries.length === 0 ? (
           <p className="mt-3 text-slate-400">
-            No transactions yet. Your deposits will appear here once the administrator approves them.
-          </p>
+            {t("No transactions yet. Your deposits will appear here once the administrator approves them.")} </p>
         ) : (
           <ul className="divide-y divide-slate-700">
             {entries.slice(0, 50).map((e) => (
@@ -462,8 +457,7 @@ export default function InvestorPage() {
                     {show(Number(e.amount), e.asset_code)} {e.asset_code}
                   </span>
                   <button onClick={() => ledgerEntryPdf(e)} className="text-xs text-[#d4b46a] underline">
-                    PDF
-                  </button>
+                    {t("PDF")} </button>
                 </span>
               </li>
             ))}

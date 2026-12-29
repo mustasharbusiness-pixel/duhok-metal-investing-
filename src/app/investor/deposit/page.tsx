@@ -1,5 +1,7 @@
 'use client'
 
+import { t, useLanguage } from '@/lib/i18n'
+
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -31,6 +33,7 @@ const day = (value: string) =>
   new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' })
 
 export default function InvestorDepositPage() {
+  useLanguage()
   const router = useRouter()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)
@@ -38,7 +41,7 @@ export default function InvestorDepositPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
-  const [assetCode, setAssetCode] = useState('USD')
+  const [assetCode, setAssetCode] = useState("USD")
   const [amount, setAmount] = useState('')
   const [reference, setReference] = useState('')
 
@@ -98,7 +101,7 @@ export default function InvestorDepositPage() {
 
     const amountValue = Number(amount)
     if (!amountValue || amountValue <= 0) {
-      setError('Please enter a valid amount greater than 0.')
+      setError(t("Please enter a valid amount greater than 0."))
       setBusy(false)
       return
     }
@@ -107,7 +110,7 @@ export default function InvestorDepositPage() {
       data: { user },
     } = await supabase.auth.getUser()
     if (!user) {
-      setError('Session expired. Please sign in again.')
+      setError(t("Session expired. Please sign in again."))
       setBusy(false)
       return
     }
@@ -122,7 +125,7 @@ export default function InvestorDepositPage() {
     if (insertError) {
       setError(insertError.message)
     } else {
-      setMessage('Deposit request submitted. It will be reviewed by an administrator.')
+      setMessage(t("Deposit request submitted. It will be reviewed by an administrator."))
       setAmount('')
       setReference('')
       const { data } = await supabase
@@ -138,8 +141,7 @@ export default function InvestorDepositPage() {
   if (loading) {
     return (
       <main className="min-h-screen bg-[#071426] p-8 text-white">
-        Loading your deposits...
-      </main>
+        {t("Loading your deposits...")} </main>
     )
   }
 
@@ -148,10 +150,9 @@ export default function InvestorDepositPage() {
       <div className="mx-auto max-w-2xl">
         <header className="flex items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-2xl font-bold text-[#d4b46a]">Deposit Funds</h1>
+            <h1 className="text-2xl font-bold text-[#d4b46a]">{t("Deposit Funds")}</h1>
             <p className="text-slate-300">
-              Submit a deposit request for admin approval.
-            </p>
+              {t("Submit a deposit request for admin approval.")} </p>
           </div>
         </header>
 
@@ -159,7 +160,7 @@ export default function InvestorDepositPage() {
         {message && <p className="mb-4 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
 
         <section className="mb-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-          <h2 className="text-lg font-semibold text-[#d4b46a] mb-4">New Deposit Request</h2>
+          <h2 className="text-lg font-semibold text-[#d4b46a] mb-4">{t("New Deposit Request")}</h2>
           <form onSubmit={submitDeposit} className="grid gap-4 md:grid-cols-3">
             <select
               className="rounded-lg border border-slate-600 bg-[#071426] p-3 text-white"
@@ -168,7 +169,7 @@ export default function InvestorDepositPage() {
             >
               {ASSETS.map((a) => (
                 <option key={a.code} value={a.code}>
-                  {a.name} ({a.code})
+                  {t(a.name)} ({a.code})
                 </option>
               ))}
             </select>
@@ -177,14 +178,14 @@ export default function InvestorDepositPage() {
               type="number"
               min="0.000001"
               step="any"
-              placeholder="Amount"
+              placeholder={t("Amount")}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               required
             />
             <input
               className="rounded-lg border border-slate-600 bg-[#071426] p-3 text-white"
-              placeholder="Reference / transaction ID"
+              placeholder={t("Reference / transaction ID")}
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               required
@@ -194,25 +195,25 @@ export default function InvestorDepositPage() {
               disabled={busy}
               className="rounded-lg bg-[#d4b46a] px-5 py-3 font-semibold text-[#071426] disabled:opacity-50 md:col-span-3"
             >
-              {busy ? 'Submitting...' : 'Submit Deposit Request'}
+              {busy ? 'Submitting...' : t("Submit Deposit Request")}
             </button>
           </form>
         </section>
 
-        <h2 className="text-lg font-semibold">Deposit History</h2>
+        <h2 className="text-lg font-semibold">{t("Deposit History")}</h2>
         {deposits.length === 0 ? (
-          <p className="mt-3 text-slate-400">No deposit requests yet.</p>
+          <p className="mt-3 text-slate-400">{t("No deposit requests yet.")}</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
               <thead className="text-slate-400">
                 <tr>
-                  <th className="p-2">Date</th>
-                  <th className="p-2">Asset</th>
-                  <th className="p-2">Amount</th>
-                  <th className="p-2">Reference</th>
-                  <th className="p-2">Status</th>
-                  <th className="p-2">Admin Note</th>
+                  <th className="p-2">{t("Date")}</th>
+                  <th className="p-2">{t("Asset")}</th>
+                  <th className="p-2">{t("Amount")}</th>
+                  <th className="p-2">{t("Reference")}</th>
+                  <th className="p-2">{t("Status")}</th>
+                  <th className="p-2">{t("Admin Note")}</th>
                 </tr>
               </thead>
               <tbody>

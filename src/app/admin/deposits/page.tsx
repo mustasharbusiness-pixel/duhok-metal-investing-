@@ -1,5 +1,7 @@
 'use client'
 
+import { t, te, useLanguage } from '@/lib/i18n'
+
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -22,6 +24,7 @@ type Deposit = {
 const statuses = ['pending', 'approved', 'rejected'] as const
 
 export default function AdminDepositsPage() {
+  useLanguage()
   const router = useRouter()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)
@@ -91,7 +94,7 @@ export default function AdminDepositsPage() {
         setBusy(false)
         return
       }
-      setMessage('Deposit approved and credited to investor ledger.')
+      setMessage(t("Deposit approved and credited to investor ledger."))
     } else if (status === 'rejected') {
       const { error: rpcError } = await supabase.rpc('reject_deposit_request', {
         p_deposit_id: id,
@@ -102,7 +105,7 @@ export default function AdminDepositsPage() {
         setBusy(false)
         return
       }
-      setMessage('Deposit rejected.')
+      setMessage(t("Deposit rejected."))
     }
 
     const { data, error: queryError } = await supabase
@@ -120,24 +123,24 @@ export default function AdminDepositsPage() {
   function depositPdf(d: Deposit) {
     void downloadPdf({
       filename: `dmex-deposit-${d.id.slice(0, 8)}.pdf`,
-      title: 'Deposit Request Receipt',
-      subtitle: 'DMEX - Investor capital deposit',
+      title: te("Deposit Request Receipt"),
+      subtitle: te("DMEX - Investor capital deposit"),
       meta: [
-        ['Request ID', d.id],
-        ['Date', new Date(d.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
-        ['Status', d.status],
+        [te("Request ID"), d.id],
+        [te("Date"), new Date(d.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })],
+        [te("Status"), d.status],
       ],
       sections: [
         {
-          title: 'Deposit details',
+          title: te("Deposit details"),
           columns: ['Field', 'Value'],
           rows: [
-            ['Investor', d.profiles?.[0]?.full_name || d.investor_id],
-            ['Asset', d.asset_code],
-            ['Amount', `${show(Number(d.amount), d.asset_code)} ${d.asset_code}`],
-            ['Reference', d.reference],
-            ['Admin note', d.admin_note || '-'],
-            ['Processed at', d.processed_at ? new Date(d.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
+            [te("Investor"), d.profiles?.[0]?.full_name || d.investor_id],
+            [te("Asset"), d.asset_code],
+            [te("Amount"), `${show(Number(d.amount), d.asset_code)} ${d.asset_code}`],
+            [te("Reference"), d.reference],
+            [te("Admin note"), d.admin_note || '-'],
+            [te("Processed at"), d.processed_at ? new Date(d.processed_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }) : '-'],
           ],
         },
       ],
@@ -147,11 +150,11 @@ export default function AdminDepositsPage() {
   function exportPdf() {
     void downloadPdf({
       filename: `dmex-deposits-${day(new Date())}.pdf`,
-      title: 'Deposit Requests Report',
+      title: te("Deposit Requests Report"),
       subtitle: `DMEX - ${visible.length} request(s)`,
       sections: [
         {
-          columns: ['Date', 'Investor', 'Asset', 'Amount', 'Reference', 'Status', 'Admin note'],
+          columns: [te("Date"), te("Investor"), te("Asset"), te("Amount"), te("Reference"), te("Status"), te("Admin note")],
           rows: visible.map((d) => [
             day(d.created_at),
             d.profiles?.[0]?.full_name || d.investor_id,
@@ -171,28 +174,25 @@ export default function AdminDepositsPage() {
   if (loading) {
     return (
       <main className="min-h-screen bg-[#071426] p-10 text-white">
-        Loading deposit requests...
-      </main>
+        {t("Loading deposit requests...")} </main>
     )
   }
 
   return (
     <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
       <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        &lt;- Back to Dashboard
-      </button>
+        {t("<- Back to Dashboard")} </button>
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">Deposit Requests</h1>
-          <p className="mt-2 text-slate-400">Review and approve investor deposit requests.</p>
+          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Deposit Requests")}</h1>
+          <p className="mt-2 text-slate-400">{t("Review and approve investor deposit requests.")}</p>
         </div>
         <button
           onClick={exportPdf}
           className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
         >
-          Export PDF
-        </button>
+          {t("Export PDF")} </button>
       </div>
 
       {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
@@ -207,25 +207,25 @@ export default function AdminDepositsPage() {
               filter === s ? 'border-[#d4b46a] bg-[#d4b46a] text-[#071426]' : 'border-slate-600 text-slate-300'
             }`}
           >
-            {s}
+            {t(s)}
           </button>
         ))}
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
         {visible.length === 0 ? (
-          <p className="p-6 text-slate-400">No deposit requests found.</p>
+          <p className="p-6 text-slate-400">{t("No deposit requests found.")}</p>
         ) : (
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="bg-[#10243b] text-[#d4b46a]">
               <tr>
-                <th className="p-4">Date</th>
-                <th className="p-4">Investor</th>
-                <th className="p-4">Asset</th>
-                <th className="p-4">Amount</th>
-                <th className="p-4">Reference</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Action</th>
+                <th className="p-4">{t("Date")}</th>
+                <th className="p-4">{t("Investor")}</th>
+                <th className="p-4">{t("Asset")}</th>
+                <th className="p-4">{t("Amount")}</th>
+                <th className="p-4">{t("Reference")}</th>
+                <th className="p-4">{t("Status")}</th>
+                <th className="p-4">{t("Action")}</th>
               </tr>
             </thead>
             <tbody>
@@ -245,8 +245,7 @@ export default function AdminDepositsPage() {
                           onClick={() => updateStatus(d.id, 'approved', '')}
                           className="rounded-lg bg-[#d4b46a] px-4 py-2 font-semibold text-[#071426] text-xs disabled:opacity-50"
                         >
-                          Approve
-                        </button>
+                          {t("Approve")} </button>
                         <button
                           disabled={busy}
                           onClick={() => {
@@ -257,8 +256,7 @@ export default function AdminDepositsPage() {
                           }}
                           className="rounded-lg border border-red-500/40 px-4 py-2 text-red-400 text-xs disabled:opacity-50"
                         >
-                          Reject
-                        </button>
+                          {t("Reject")} </button>
                       </div>
                     )}
                     {d.status !== 'pending' && <span className="text-slate-400">{d.processed_at ? new Date(d.processed_at).toLocaleDateString() : '-'}</span>}
@@ -266,8 +264,7 @@ export default function AdminDepositsPage() {
                       onClick={() => depositPdf(d)}
                       className="mt-2 block rounded border border-[#c5a45e]/40 px-3 py-1 text-xs text-[#d4b46a]"
                     >
-                      PDF
-                    </button>
+                      {t("PDF")} </button>
                   </td>
                 </tr>
               ))}
@@ -276,8 +273,7 @@ export default function AdminDepositsPage() {
         )}
       </div>
       <p className="mt-4 text-xs text-slate-500">
-        Approving a deposit credits the investor&apos;s capital ledger for the requested asset and amount.
-      </p>
+        {t("Approving a deposit credits the investor's capital ledger for the requested asset and amount.")} </p>
     </main>
   )
 }
