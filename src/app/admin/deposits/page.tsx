@@ -60,7 +60,7 @@ export default function AdminDepositsPage() {
 
       const { data, error: queryError } = await supabase
         .from('deposit_requests')
-        .select('id, investor_id, asset_code, amount, reference, status, admin_note, created_at, processed_at, profiles(full_name)')
+        .select('id, investor_id, asset_code, amount, reference, status, admin_note, created_at, processed_at, profiles!deposit_requests_investor_id_fkey(full_name)')
         .order('created_at', { ascending: false })
 
       if (!active) return
@@ -110,7 +110,7 @@ export default function AdminDepositsPage() {
 
     const { data, error: queryError } = await supabase
       .from('deposit_requests')
-      .select('id, investor_id, asset_code, amount, reference, status, admin_note, created_at, processed_at, profiles(full_name)')
+      .select('id, investor_id, asset_code, amount, reference, status, admin_note, created_at, processed_at, profiles!deposit_requests_investor_id_fkey(full_name)')
       .order('created_at', { ascending: false })
     if (!queryError) {
       setDeposits((data as Deposit[]) || [])

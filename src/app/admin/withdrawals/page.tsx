@@ -36,7 +36,7 @@ export default function AdminWithdrawalsPage() {
     const { data, error: queryError } = await supabase
       .from('withdrawal_requests')
       .select(
-        'id, investor_id, withdrawal_type, asset_code, amount, note, status, admin_note, payment_reference, created_at, processed_at, paid_at, profiles(full_name, email)',
+        'id, investor_id, withdrawal_type, asset_code, amount, note, status, admin_note, payment_reference, created_at, processed_at, paid_at, profiles!withdrawal_requests_investor_id_fkey(full_name, email)',
       )
       .order('created_at', { ascending: false })
     if (queryError) {

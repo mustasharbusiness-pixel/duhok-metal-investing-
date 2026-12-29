@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { getSupabasePublicConfig } from '@/lib/env'
+import { logError } from '@/lib/logger'
 
 export async function POST(request: Request) {
   try {
@@ -10,11 +12,18 @@ export async function POST(request: Request) {
 
     const token = authorization.slice('Bearer '.length).trim()
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-
-    if (!supabaseUrl || !anonKey || !serviceKey) {
+    let supabaseUrl: string
+    let anonKey: string
+    try {
+      ;({ url: supabaseUrl, anonKey } = getSupabasePublicConfig())
+    } catch {
+      return NextResponse.json(
+        { error: 'Server configuration is incomplete.' },
+        { status: 500 }
+      )
+    }
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+    if (!serviceKey) {
       return NextResponse.json(
         { error: 'Server configuration is incomplete.' },
         { status: 500 }
@@ -71,7 +80,7 @@ export async function POST(request: Request) {
 
     const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : ''
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-    if (!fullName || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!fullName || fullName.length > 120 || !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
         { error: 'Enter a valid name and email address.' },
         { status: 400 }
@@ -86,7 +95,7 @@ export async function POST(request: Request) {
     })
 
     if (error || !data.user) {
-      console.error('INVESTOR INVITATION ERROR:', error)
+      logError('api.admin.invite-investor', error, { email })
       return NextResponse.json(
         { error: error?.message || 'Could not send invitation.' },
         { status: 400 }
@@ -99,7 +108,7 @@ export async function POST(request: Request) {
       user_id: data.user.id,
     })
   } catch (err: unknown) {
-    console.error('INVESTOR INVITATION ERROR:', err)
+    logError('api.admin.invite-investor', err)
     return NextResponse.json(
       { error: 'Unexpected server error.' },
       { status: 500 }

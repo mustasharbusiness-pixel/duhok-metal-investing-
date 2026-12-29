@@ -79,9 +79,10 @@ STEP 2 — Partial closing OR close entire remaining position:
 ### Deliverables & validation
 1. Complete migration `supabase/migrations/001_dmex_schema.sql`, idempotent, safe to re-run in the Supabase SQL Editor, ending with `notify pgrst, 'reload schema';`.
 2. Complete Next.js app with the two-step wizard, PDF exports, and all admin/investor pages.
-3. `SETUP.md` with step-by-step SQL Editor instructions and an end-to-end smoke test.
-4. Validate before reporting done: `tsc --noEmit`, `eslint .`, `next build`, and parse the SQL + every PL/pgSQL function body using `libpg-query` (`parseSync` and `parsePlPgSQLSync`).
-5. Commit locally on `main` only; do not push. Report the commit hashes and any assumptions.
+3. `SETUP.md` with step-by-step SQL Editor instructions and an end-to-end smoke test, plus `PRODUCTION.md` with Vercel deployment, env validation, security headers, API rate limiting, health check, error boundaries, and structured logging.
+4. Add English + Arabic (RTL) UI translation with localStorage persistence, `<html lang dir>` sync, Arabic font, and English-only PDFs.
+5. Validate before reporting done: `tsc --noEmit`, `eslint .`, `next build`, and parse the SQL + every PL/pgSQL function body using `libpg-query` (`parseSync` and `parsePlPgSQLSync`).
+6. Commit locally on `main` only; do not push. Report the commit hashes and any assumptions.
 ```
 
 ---
@@ -89,6 +90,6 @@ STEP 2 — Partial closing OR close entire remaining position:
 ## Tips for giving the prompt effectively
 
 - **Start clean:** use a new folder and a fresh AI session so old context/Firebase code cannot leak in.
-- **Attach reference files if exact parity matters:** the SQL migration is the single most valuable file to share; it already encodes all 15 tables, 32 RPCs, RLS, triggers, and exact formulas.
+- **Attach reference files if exact parity matters:** the SQL migration is the single most valuable file to share; it already encodes all 16 tables, 33 RPCs, RLS, triggers, and exact formulas.
 - **Iterate in phases:** ask the AI for (1) SQL migration first → validate with `libpg-query` → (2) UI second → (3) PDFs third → (4) end-to-end test plan. This catches SQL mistakes like operator precedence (`'text' || jsonb ->> 'key' || 'text'` must be `'text' || (jsonb ->> 'key') || 'text'`) early.
 - **Always remind it:** no CSV exports, no pushes, no touching other projects, and the user runs SQL manually in the Supabase dashboard.

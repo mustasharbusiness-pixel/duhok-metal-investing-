@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { getSupabasePublicConfig } from '@/lib/env'
+import { logError } from '@/lib/logger'
 
 const NVIDIA_BASE_URL = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1'
 const NVIDIA_MODEL = process.env.NVIDIA_MODEL || 'nemotron-3-ultra'
@@ -18,9 +20,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!supabaseUrl || !anonKey) {
+  let supabaseUrl: string
+  let anonKey: string
+  try {
+    ;({ url: supabaseUrl, anonKey } = getSupabasePublicConfig())
+  } catch {
     return NextResponse.json({ error: 'Server configuration is incomplete.' }, { status: 500 })
   }
 
@@ -53,6 +57,11 @@ export async function POST(req: Request) {
       { error: 'NVIDIA_API_KEY is not configured on the server.' },
       { status: 500 }
     )
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || '0')
+  if (contentLength > 64_000) {
+    return NextResponse.json({ error: 'Request body too large.' }, { status: 413 })
   }
 
   let body: { messages?: unknown; investor_context?: unknown }
@@ -134,7 +143,7 @@ ${context}`
 
     return NextResponse.json({ content })
   } catch (err: unknown) {
-    console.error('NVIDIA CHAT ERROR:', err)
+    logError('api.ai.chat', err)
     return NextResponse.json(
       { error: 'Failed to reach NVIDIA API.' },
       { status: 502 }

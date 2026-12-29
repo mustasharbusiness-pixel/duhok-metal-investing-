@@ -1,8 +1,8 @@
 # DMEX Fresh — Full Project Report
 
-_DATE: 2026-12-28_  
+_DATE: 2026-12-29_  
 _LOCATION: `C:\Users\kurdi\Documents\Default Project\DPMI\dmex-fresh`  
-_GIT: local `main` only, 14 commits (`8b4cd29` → `b5d0e19`), **nothing pushed**, no GitHub integration_
+_GIT: local `main` only, **nothing pushed**, no GitHub integration_
 
 ---
 
@@ -41,7 +41,14 @@ The live database has the **final migration installed** (including the fixed `cr
 Next.js 16.5.3 (App Router, Turbopack, TypeScript), Supabase JS, jsPDF + jspdf-autotable, Tailwind CSS, ESLint.
 
 ```
-supabase/migrations/001_dmex_schema.sql   # single idempotent migration (15 tables, 32 RPCs, RLS, triggers, grants)
+supabase/migrations/001_dmex_schema.sql   # single idempotent migration (16 tables, 33 RPCs, RLS, triggers, grants)
+supabase/production/clean_demo_data.sql   # removes demo/test data, keeps assets + admin
+src/lib/i18n.tsx                          # EN/AR reactive translation store + switcher
+src/lib/arabic.json                       # 696 Arabic UI strings
+src/lib/env.ts                            # public Supabase config validation
+src/lib/logger.ts                         # structured JSON server logging
+src/proxy.ts                              # API rate limiting + request ID (Next.js 16 proxy)
+PRODUCTION.md                             # Vercel deployment + production checklist
 src/lib/dmex.ts                           # shared types, day(), usd()
 src/lib/supabase.ts                       # browser Supabase client
 src/lib/useRoleGuard.ts                   # admin / investor route guard
@@ -101,9 +108,9 @@ All **18 routes** build cleanly.
 - `handle_new_auth_user` auto-creates `profiles` on signup; `guard_profile_privileged_fields` prevents self-escalation.
 - `notify pgrst, 'reload schema';` at the end of the migration refreshes PostgREST's schema cache.
 
-### 4.3 RPCs (32)
+### 4.3 RPCs (33)
 
-`is_admin`, `is_active_investor`, `oz_per_lot`, `lot_step`, `handle_new_auth_user`, `guard_profile_privileged_fields`, `set_updated_at`, `prevent_financial_row_mutation`, `guard_allocation_update`, `guard_operation_status`, `guard_deposit_status`, `guard_withdrawal_status`, `write_audit_log`, `post_operation_closing_allocations`, `submit_withdrawal_request`, `review_withdrawal_request`, `approve_deposit_request`, `reject_deposit_request`, `record_investor_deposit`, `adjust_investor_capital`, `record_fund_receipt`, `record_fund_payment`, **`create_and_record_operation`**, `start_operation`, `close_operation`, `approve_operation_profits`, `cancel_own_withdrawal_request`, `add_operation_expense`, `save_operation_trade_legs`, `save_operation_jewelry_details`, `save_operation_bank_hedging_details`, **`record_operation_partial_closing`**.
+`is_admin`, `is_active_investor`, `oz_per_lot`, `lot_step`, `handle_new_auth_user`, `guard_profile_privileged_fields`, `set_updated_at`, `prevent_financial_row_mutation`, `guard_allocation_update`, `guard_operation_status`, `guard_deposit_status`, `guard_withdrawal_status`, `write_audit_log`, `post_operation_closing_allocations`, `submit_withdrawal_request`, `review_withdrawal_request`, `approve_deposit_request`, `reject_deposit_request`, `record_investor_deposit`, `adjust_investor_capital`, `record_fund_receipt`, `record_fund_payment`, **`create_and_record_operation`**, `start_operation`, `close_operation`, `approve_operation_profits`, `cancel_own_withdrawal_request`, `add_operation_expense`, `save_operation_trade_legs`, `save_operation_jewelry_details`, `save_operation_bank_hedging_details`, **`record_operation_partial_closing`**, **`save_daily_price_rates`**.
 
 ---
 
@@ -202,8 +209,30 @@ Validation completed on `b5d0e19`:
 
 ## 8. Current Live Data & Notes
 
-- Demo investor `test.investor.dmex@example.com` with 100 kg XAG approved capital, and **operation #10 "60 kg silver premium" (closed)** demonstrating the exact example above, are present for inspection. Because ledgers/snapshots are append-only, they cannot be deleted via the API without temporarily disabling the immutability triggers in the SQL Editor. Say the word if you want them cleared.
+- **Demo data cleaned** on 2026-12-29 with `supabase/production/clean_demo_data.sql`: only 4 assets and the active admin (`kurdishlight@hotmail.com`) remain; operation numbering reset to `#1`; all append-only triggers verified enabled.
 - `NVIDIA_API_KEY` is empty, so `/api/ai/chat` reports the key is missing (optional feature).
 - Earlier UI bug: errors were swallowed as `"Action failed"`; fixed in `5c4eb94` to display real Supabase errors.
 - Earlier SQL bug: `'Local entry price (' || v_details ->> 'priceUnit' || ')'` caused `invalid input syntax for type json`; fixed with parentheses in `b5d0e19` and applied to the live DB.
 - No CSV exports exist; all reports are PDF.
+
+---
+
+## 9. Daily USD Price Rates & Dashboard Valuation
+
+- `public.daily_price_rates` (`rate_date`, `asset_code`, `price_usd`) + `save_daily_price_rates(date, jsonb)`.
+- Dashboard top card shows **total value of all assets in USD** and per-type total quantities. It resolves the exact date's rate, else the most recent earlier rate (showing its source date), else USD = 1 and other assets = 0.
+- Totals come from signed `investor_asset_ledger` amounts (capital + profit).
+
+---
+
+## 10. English / Arabic (RTL)
+
+- `src/lib/i18n.tsx` + `src/lib/arabic.json` (696 entries) provide reactive EN/AR translations via `useLanguage()`/`t()`, persisted in `localStorage`, with `<html lang dir>` synced before hydration.
+- `src/app/rtl.css` mirrors directional utilities; `Cairo` font loaded via `next/font/google` for Arabic.
+- PDF exports stay English (`te()` wrapper) because jsPDF's built-in font cannot render Arabic glyphs.
+
+---
+
+## 11. Production Hardening (Vercel target)
+
+See `PRODUCTION.md` for the full checklist. Implemented: security headers + CSP/HSTS, `src/proxy.ts` API rate limiting, env validation, structured logging, `/api/health`, error/not-found boundaries, API request size caps, fixed ambiguous PostgREST `profiles` embeds in deposits/withdrawals, `.env.example`, and demo data cleanup.
