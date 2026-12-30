@@ -2,6 +2,12 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabasePublicConfig } from '@/lib/env'
 import { logError } from '@/lib/logger'
+import {
+  generateTemporaryPassword,
+  isPhoneAuthEmail,
+  normalizeIraqiPhone,
+  phoneToAuthEmail,
+} from '@/lib/iraqiPhone'
 
 export async function POST(request: Request) {
   try {
@@ -71,7 +77,7 @@ export async function POST(request: Request) {
       )
     }
 
-    let body: { full_name?: unknown; email?: unknown }
+    let body: { full_name?: unknown; email?: unknown; phone?: unknown }
     try {
       body = await request.json()
     } catch {
@@ -80,9 +86,74 @@ export async function POST(request: Request) {
 
     const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : ''
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-    if (!fullName || fullName.length > 120 || !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const phone = typeof body.phone === 'string' ? normalizeIraqiPhone(body.phone) : null
+    const rawPhone = typeof body.phone === 'string' ? body.phone.trim() : ''
+
+    if (!fullName || fullName.length > 120) {
       return NextResponse.json(
-        { error: 'Enter a valid name and email address.' },
+        { error: 'Enter a valid full name.' },
+        { status: 400 }
+      )
+    }
+
+    if (rawPhone && !phone) {
+      return NextResponse.json(
+        {
+          error:
+            'Enter a valid Iraqi phone number (7504551368 or +9647504551368).',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (phone) {
+      if (email) {
+        return NextResponse.json(
+          { error: 'Provide either a phone number or an email address, not both.' },
+          { status: 400 }
+        )
+      }
+
+      const authEmail = phoneToAuthEmail(phone)
+      const tempPassword = generateTemporaryPassword()
+      const { data, error } = await adminClient.auth.admin.createUser({
+        email: authEmail,
+        password: tempPassword,
+        email_confirm: true,
+        user_metadata: {
+          full_name: fullName,
+          phone,
+        },
+      })
+
+      if (error || !data.user) {
+        logError('api.admin.invite-investor.phone', error, { phone })
+        const message = /already been registered/i.test(error?.message || '')
+          ? 'This phone number is already registered.'
+          : error?.message || 'Could not create phone account.'
+        return NextResponse.json({ error: message }, { status: 400 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        mode: 'phone',
+        message: 'Investor phone account created.',
+        phone,
+        temp_password: tempPassword,
+        user_id: data.user.id,
+      })
+    }
+
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { error: 'Enter a valid email address or Iraqi phone number.' },
+        { status: 400 }
+      )
+    }
+
+    if (isPhoneAuthEmail(email)) {
+      return NextResponse.json(
+        { error: 'This email domain is reserved for phone accounts.' },
         { status: 400 }
       )
     }
@@ -104,6 +175,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
+      mode: 'email',
       message: 'Investor invitation sent.',
       user_id: data.user.id,
     })

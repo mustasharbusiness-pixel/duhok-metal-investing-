@@ -21,12 +21,29 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text unique,
+  phone text unique,
   full_name text not null default '',
   role text not null default 'investor' check (role in ('admin', 'investor')),
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Safe to re-run on databases created before phone login was added.
+alter table public.profiles add column if not exists phone text unique;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_phone_check'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_phone_check
+      check (phone is null or phone ~ '^\+9647[0-9]{9}$');
+  end if;
+end $$;
 
 create table if not exists public.assets (
   code text primary key,
@@ -356,10 +373,15 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, full_name, role, is_active)
+  insert into public.profiles (id, email, phone, full_name, role, is_active)
   values (
     new.id,
     lower(coalesce(new.email, '')),
+    case
+      when nullif(btrim(coalesce(new.raw_user_meta_data ->> 'phone', new.phone)), '') ~ '^\+9647[0-9]{9}$'
+        then nullif(btrim(coalesce(new.raw_user_meta_data ->> 'phone', new.phone)), '')
+      else null
+    end,
     coalesce(nullif(btrim(new.raw_user_meta_data ->> 'full_name'), ''), ''),
     'investor',
     true
@@ -385,8 +407,9 @@ begin
   if auth.uid() is not null and not public.is_admin() then
     if new.role is distinct from old.role
        or new.is_active is distinct from old.is_active
-       or new.email is distinct from old.email then
-      raise exception 'Only an administrator can change role, email, or active status.';
+       or new.email is distinct from old.email
+       or new.phone is distinct from old.phone then
+      raise exception 'Only an administrator can change role, email, phone, or active status.';
     end if;
   end if;
   return new;

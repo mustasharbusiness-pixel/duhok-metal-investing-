@@ -1,6 +1,7 @@
 'use client'
 
 import { useLanguage } from '@/lib/i18n'
+import { resolveLoginIdentifier } from '@/lib/iraqiPhone'
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -10,7 +11,7 @@ export default function LoginPage() {
   const { t } = useLanguage()
   const router = useRouter()
   const [resetMode, setResetMode] = useState(false)
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -22,8 +23,17 @@ export default function LoginPage() {
     setError('')
     setMessage('')
 
+    const resolved = resolveLoginIdentifier(identifier)
+    if (!resolved) {
+      setError(
+        t("Enter a valid email or Iraqi phone number (7504551368 or +9647504551368).")
+      )
+      setLoading(false)
+      return
+    }
+
     const { data, error: loginError } = await supabase.auth.signInWithPassword({
-      email,
+      email: resolved.email,
       password,
     })
 
@@ -66,15 +76,35 @@ export default function LoginPage() {
     setError('')
     setMessage('')
 
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/confirm`,
-    })
+    const resolved = resolveLoginIdentifier(identifier)
+    if (!resolved) {
+      setError(
+        t("Enter a valid email or Iraqi phone number (7504551368 or +9647504551368).")
+      )
+      setLoading(false)
+      return
+    }
+
+    if (resolved.phone) {
+      setMessage(
+        t("For phone accounts, please ask your administrator to reset your password.")
+      )
+      setLoading(false)
+      return
+    }
+
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+      resolved.email,
+      {
+        redirectTo: `${window.location.origin}/auth/confirm`,
+      }
+    )
 
     if (resetError) {
       setError(resetError.message)
     } else {
       setMessage(t("Password reset link sent to your email."))
-      setEmail('')
+      setIdentifier('')
     }
     setLoading(false)
   }
@@ -93,16 +123,21 @@ export default function LoginPage() {
         {!resetMode ? (
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="mb-2 block text-sm text-slate-300">{t("Email")}</label>
+              <label className="mb-2 block text-sm text-slate-300">
+                {t("Email or Iraqi Phone")}
+              </label>
               <input
-                type="email"
+                type="text"
                 required
                 autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full rounded-lg border border-slate-600 bg-[#071426] px-4 py-3 outline-none focus:border-[#d4b46a]"
-                placeholder={t("Enter your email")}
+                placeholder={t("7504551368 or +9647504551368 / Email")}
               />
+              <p className="mt-2 text-xs text-slate-500">
+                {t("Iraqi phone formats: 7504551368 or +9647504551368")}
+              </p>
             </div>
 
             <div>
@@ -145,15 +180,17 @@ export default function LoginPage() {
           <>
             <form onSubmit={sendResetLink} className="space-y-5">
               <div>
-                <label className="mb-2 block text-sm text-slate-300">{t("Email")}</label>
+                <label className="mb-2 block text-sm text-slate-300">
+                  {t("Email or Iraqi Phone")}
+                </label>
                 <input
-                  type="email"
+                  type="text"
                   required
                   autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
                   className="w-full rounded-lg border border-slate-600 bg-[#071426] px-4 py-3 outline-none focus:border-[#d4b46a]"
-                  placeholder={t("Enter your email")}
+                  placeholder={t("Enter your email for password reset")}
                 />
               </div>
 

@@ -45,7 +45,17 @@ where lower(email) = 'admin@yourdomain.com';
 
 3. Sign in at the app and you will land on `/admin`.
 
-Investors can be added from `/admin/investors` (**Add New Investor** sends a Supabase invite), or created directly in **Authentication -> Users**; their `profiles` row is created automatically as an active investor.
+Investors can be added from `/admin/investors`, or created directly in **Authentication -> Users**; their `profiles` row is created automatically as an active investor.
+
+### Investor login by Iraqi phone number
+
+Two phone formats are accepted (and no others): `7504551368` or `+9647504551368`. Both are normalized to `+9647504551368`.
+
+- On `/admin/investors`, choose **Phone Account** → enter full name and the Iraqi phone → **Create Phone Account**. The admin receives a one-time temporary password to hand to the investor; no SMTP or SMS provider is required. The investor signs in on `/` using either phone format + that password.
+- **Email Invitation** keeps the existing email invite flow for investors who have an email address.
+- **Reset Password** on the investors table generates a new one-time temporary password for phone (or email) investors.
+- Internally, phone accounts map to a deterministic auth email `9647504551368@dmex.phone`; the canonical phone is also stored in `profiles.phone` by the migration (update an existing database by re-running `001_dmex_schema.sql` in SQL Editor — it is idempotent).
+- Phone accounts cannot use email password-reset links; the admin resets their password instead.
 
 ## 4. Configure the app
 
