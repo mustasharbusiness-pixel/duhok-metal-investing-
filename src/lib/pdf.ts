@@ -30,11 +30,20 @@ function safeText(value: unknown): string {
     .replace(/[^\x09\x0a\x0d\x20-\x7e\xa0-\xff]/g, '?')
 }
 
+async function loadPdfLibs() {
+  const load = () => Promise.all([import('jspdf'), import('jspdf-autotable')])
+  try {
+    return await load()
+  } catch {
+    // A transient network hiccup can break the dynamic chunk import ("Failed to
+    // fetch"); retry once before giving up.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return await load()
+  }
+}
+
 export async function downloadPdf(doc: PdfDocument): Promise<void> {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ])
+  const [{ jsPDF }, { default: autoTable }] = await loadPdfLibs()
 
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const width = pdf.internal.pageSize.getWidth()
