@@ -55,7 +55,8 @@ Two phone formats are accepted (and no others): `7504551368` or `+9647504551368`
 - **Email Invitation** keeps the existing email invite flow for investors who have an email address.
 - **Reset Password** on the investors table generates a new one-time temporary password for phone (or email) investors.
 - Internally, phone accounts map to a deterministic auth email `9647504551368@dmex.phone`; the canonical phone is also stored in `profiles.phone` by the migration (update an existing database by re-running `001_dmex_schema.sql` in SQL Editor — it is idempotent).
-- Phone accounts cannot use email password-reset links; the admin resets their password instead.
+- **Change password (self-service):** after signing in, every investor (phone or email) can use **Change password** on `/investor` to set any new password of at least 8 characters by entering their current password — no email or SMS needed.
+- Phone accounts cannot use email password-reset links while signed out; the admin **Reset Password** button remains available as a fallback.
 
 ## 4. Configure the app
 

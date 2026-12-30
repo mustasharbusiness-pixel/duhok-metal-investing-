@@ -52,6 +52,11 @@ export default function InvestorPage() {
   const [withdrawNote, setWithdrawNote] = useState('')
   const [withdrawBusy, setWithdrawBusy] = useState(false)
   const [withdrawMessage, setWithdrawMessage] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordBusy, setPasswordBusy] = useState(false)
+  const [passwordMessage, setPasswordMessage] = useState('')
   const [date, setDate] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -239,6 +244,54 @@ export default function InvestorPage() {
     else {
       setWithdrawMessage(t("Withdrawal request cancelled and reservation released."))
       if (session) await load(session.userId)
+    }
+  }
+
+  async function changePassword(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError('')
+    setPasswordMessage('')
+    if (!session) return
+    if (newPassword !== confirmPassword) {
+      setError(t("New passwords do not match."))
+      return
+    }
+    if (newPassword.length < 8) {
+      setError(t("New password must be at least 8 characters."))
+      return
+    }
+    if (newPassword === currentPassword) {
+      setError(t("New password must be different from your current password."))
+      return
+    }
+
+    setPasswordBusy(true)
+    try {
+      // Verify the current password first so an unattended session cannot be
+      // used to take over the account. Works for both phone and email accounts.
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: session.email,
+        password: currentPassword,
+      })
+      if (verifyError) {
+        setError(t("Current password is incorrect."))
+        return
+      }
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword,
+      })
+      if (updateError) {
+        setError(updateError.message)
+        return
+      }
+      setPasswordMessage(t("Password changed successfully."))
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("Could not change password."))
+    } finally {
+      setPasswordBusy(false)
     }
   }
 
@@ -436,6 +489,55 @@ export default function InvestorPage() {
           <button onClick={saveReport} className="rounded-lg bg-[#c5a45e] px-5 font-semibold text-[#071426]">
             {t("Download PDF")} </button>
         </div>
+
+        <section className="mt-9 rounded-xl border border-[#c5a45e]/30 bg-[#10243b] p-5">
+          <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Change password")}</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            {t("Works for both phone and email accounts. No email or SMS required.")}
+          </p>
+          {passwordMessage && (
+            <p className="mt-3 rounded-lg bg-emerald-950/50 p-3 text-sm text-emerald-300">
+              {passwordMessage}
+            </p>
+          )}
+          <form onSubmit={changePassword} className="mt-4 grid gap-3">
+            <input
+              className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder={t("Current password")}
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+            <input
+              className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder={t("New password (at least 8 characters)")}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+            <input
+              className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder={t("Confirm new password")}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+            <button
+              disabled={passwordBusy}
+              className="rounded-lg bg-[#d4b46a] p-3 font-semibold text-[#071426] disabled:opacity-50"
+            >
+              {passwordBusy ? t("Updating...") : t("Change password")}
+            </button>
+          </form>
+        </section>
 
         <h2 className="mt-8 text-lg font-semibold">{t("History")}</h2>
         {entries.length === 0 ? (

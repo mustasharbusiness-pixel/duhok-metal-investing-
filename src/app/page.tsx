@@ -87,7 +87,7 @@ export default function LoginPage() {
 
     if (resolved.phone) {
       setMessage(
-        t("For phone accounts, please ask your administrator to reset your password.")
+        t("For phone accounts, sign in and use Change password on your account page, or ask your administrator to reset it.")
       )
       setLoading(false)
       return
