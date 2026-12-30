@@ -62,13 +62,20 @@ export function te(text: string): string {
   return text
 }
 
+// Stable `t` identity per language: pages put `t` in useEffect / useCallback
+// dependencies, so a new function on every render would reload data forever.
+const translateFns: Record<Language, (text: string) => string> = {
+  en: (text: string) => translate(text, 'en'),
+  ar: (text: string) => translate(text, 'ar'),
+}
+
 export function useLanguage() {
   // useSyncExternalStore returns getServerSnapshot ('en') during hydration, so
   // even late-streaming Suspense chunks match the server HTML. Never use the
   // module-level t() in render: it reads activeLanguage directly, which is
   // already 'ar' by the time late chunks hydrate.
   const language = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
-  return { language, setLanguage, t: (text: string) => translate(text, language) }
+  return { language, setLanguage, t: translateFns[language] }
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
