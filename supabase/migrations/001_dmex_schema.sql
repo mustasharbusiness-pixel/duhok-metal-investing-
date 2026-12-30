@@ -365,6 +365,74 @@ as $$
   end;
 $$;
 
+-- ---------------------------------------------------------------------------
+-- Broker lot basis: 'oz' (legacy broker lots) or 'metric' (kg / g extra unit).
+-- The P&L formula is identical in both: broker price difference x (lots x
+-- units_per_lot), where the broker price is quoted per that same unit.
+--   oz:     XAG 1.0 lot = 5,000 oz (step 0.01 = 50 oz), price USD/oz
+--           XAU 1.0 lot =   100 oz (step 0.001 = 0.1 oz), price USD/oz
+--   metric: XAG 1.0 lot =     1 kg (step 0.001 = 1 g), price USD/kg
+--           XAU 1.0 lot =  1,000 g (step 0.001 = 1 g), price USD/g
+-- ---------------------------------------------------------------------------
+create or replace function public.hedge_lot_step(p_asset_code text, p_lot_basis text default 'oz')
+returns numeric
+language sql
+immutable
+as $$
+  select case
+    when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric' then 0.001::numeric
+    else public.lot_step(p_asset_code)
+  end;
+$$;
+
+create or replace function public.hedge_units_per_lot(p_asset_code text, p_lot_basis text default 'oz')
+returns numeric
+language sql
+immutable
+as $$
+  select case
+    when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric'
+      then case p_asset_code when 'XAG' then 1::numeric when 'XAU' then 1000::numeric else null::numeric end
+    else public.oz_per_lot(p_asset_code)
+  end;
+$$;
+
+create or replace function public.hedge_price_unit(p_asset_code text, p_lot_basis text default 'oz')
+returns text
+language sql
+immutable
+as $$
+  select case
+    when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric'
+      then case p_asset_code when 'XAG' then 'USD/kg' when 'XAU' then 'USD/g' else null::text end
+    else 'USD/oz'::text
+  end;
+$$;
+
+create or replace function public.hedge_equivalent_kg(p_asset_code text, p_lot_basis text default 'oz', p_lots numeric default 0)
+returns numeric
+language sql
+immutable
+as $$
+  select case
+    when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric' then round(coalesce(p_lots, 0), 4)
+    else round(coalesce(p_lots, 0) * public.oz_per_lot(p_asset_code) / 32.1507466, 4)
+  end;
+$$;
+
+-- Ounce equivalent of the hedge for reporting only (P&L always uses hedgeUnits
+-- = lots * units_per_lot times the broker price difference in brokerPriceUnit).
+create or replace function public.hedge_to_ounces(p_asset_code text, p_lot_basis text default 'oz', p_lots numeric default 0)
+returns numeric
+language sql
+immutable
+as $$
+  select case
+    when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric' then round(coalesce(p_lots, 0) * 32.1507466, 4)
+    else coalesce(p_lots, 0) * public.oz_per_lot(p_asset_code)
+  end;
+$$;
+
 -- Every new auth user gets an investor profile; role from client metadata is ignored.
 create or replace function public.handle_new_auth_user()
 returns trigger
@@ -1365,6 +1433,9 @@ $$;
 -- One-step Phase 1: create the Premium/Discount operation (name, generated number,
 -- date), snapshot active investors' eligible capital, and save the entry details
 -- in a single atomic action so the UI can present a clean two-step workflow.
+-- Drop the legacy 8-argument signature so only the lot-basis-aware version exists.
+drop function if exists public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text);
+
 create or replace function public.create_and_record_operation(
   p_title text,
   p_operation_type text,
@@ -1373,7 +1444,8 @@ create or replace function public.create_and_record_operation(
   p_local_entry numeric,
   p_broker_entry numeric,
   p_lots numeric,
-  p_description text default null
+  p_description text default null,
+  p_lot_basis text default 'oz'
 )
 returns jsonb
 language plpgsql
@@ -1385,8 +1457,12 @@ declare
   v_number integer;
   v_short boolean;
   v_hedge_dir text;
-  v_oz_per_lot numeric;
+  v_lot_basis text;
+  v_units_per_lot numeric;
   v_lot_step numeric;
+  v_price_unit text;
+  v_hedge_unit text;
+  v_equivalent_kg numeric;
   v_snapshot_count integer;
   v_details jsonb;
 begin
@@ -1412,31 +1488,48 @@ begin
 
   v_short := p_operation_type = 'local_sale_comex';
   v_hedge_dir := case when v_short then 'long' else 'short' end;
-  v_oz_per_lot := public.oz_per_lot(p_asset_code);
-  v_lot_step := public.lot_step(p_asset_code);
+  v_lot_basis := coalesce(nullif(btrim(p_lot_basis), ''), 'oz');
+  if v_lot_basis not in ('oz', 'metric') then
+    raise exception 'Broker lot basis must be oz or metric.';
+  end if;
+  v_units_per_lot := public.hedge_units_per_lot(p_asset_code, v_lot_basis);
+  v_lot_step := public.hedge_lot_step(p_asset_code, v_lot_basis);
+  v_price_unit := public.hedge_price_unit(p_asset_code, v_lot_basis);
+  v_hedge_unit := split_part(v_price_unit, '/', 2);
+  v_equivalent_kg := public.hedge_equivalent_kg(p_asset_code, v_lot_basis, p_lots);
+  if v_units_per_lot is null or v_lot_step is null or v_price_unit is null then
+    raise exception 'Hedge lot sizing is defined only for XAU and XAG; operation asset is %.', p_asset_code;
+  end if;
   if p_lots < v_lot_step
      or abs(p_lots / v_lot_step - round(p_lots / v_lot_step)) > 1e-6 then
-    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
-      p_asset_code, v_lot_step, v_lot_step;
+    raise exception 'Broker lot size for % (% basis) must be at least % and a multiple of %.',
+      p_asset_code, v_lot_basis, v_lot_step, v_lot_step;
   end if;
 
   -- Phase 1 entry details; local entry price also serves as the USD unit valuation price.
+  -- Broker entry price is quoted in v_price_unit; hedge size is lots * v_units_per_lot.
   v_details := jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
     'physicalSide', case when v_short then 'sell' else 'buy' end,
     'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
     'entryPhase', true,
+    'lotBasis', v_lot_basis,
     'physicalUnit', case when p_asset_code = 'XAU' then 'g' else 'kg' end,
     'priceUnit', 'USD/' || case when p_asset_code = 'XAU' then 'g' else 'kg' end,
     'physicalQuantityKg', p_quantity,
     'localEntryPriceUsdPerKg', p_local_entry,
     'brokerLots', p_lots,
     'brokerEntryPriceUsdPerOz', p_broker_entry,
+    'brokerEntryPrice', p_broker_entry,
+    'brokerPriceUnit', v_price_unit,
+    'hedgeUnit', v_hedge_unit,
     'effectiveHedgeDirection', v_hedge_dir,
-    'ozPerLot', v_oz_per_lot,
-    'hedgeOunces', p_lots * v_oz_per_lot,
-    'equivalentKg', round(p_lots * v_oz_per_lot / 32.1507466, 4)
+    'ozPerLot', public.oz_per_lot(p_asset_code),
+    'unitsPerLot', v_units_per_lot,
+    'hedgeUnits', p_lots * v_units_per_lot,
+    'hedgeOunces', public.hedge_to_ounces(p_asset_code, v_lot_basis, p_lots),
+    'equivalentKg', v_equivalent_kg
   );
 
   insert into public.operations (
@@ -1482,9 +1575,9 @@ begin
   );
   perform public.write_audit_log(
     'trade_legs_saved', 'operations', v_id,
-    format('Entry saved (%s %s @ %s %s local, %s lots / %s oz @ %s USD/oz broker)',
+    format('Entry saved (%s %s @ %s %s local, %s lots / %s %s @ %s %s broker)',
       p_quantity, v_details ->> 'physicalUnit', p_local_entry, v_details ->> 'priceUnit',
-      p_lots, p_lots * v_oz_per_lot, p_broker_entry)
+      p_lots, p_lots * v_units_per_lot, v_hedge_unit, p_broker_entry, v_price_unit)
   );
 
   return jsonb_build_object(
@@ -1919,8 +2012,12 @@ declare
   v_lots numeric;
   v_broker_entry numeric;
   v_hedge_dir text;
-  v_oz_per_lot numeric;
+  v_lot_basis text;
+  v_units_per_lot numeric;
   v_lot_step numeric;
+  v_price_unit text;
+  v_hedge_unit text;
+  v_equivalent_kg numeric;
   v_existing_tranches integer;
   v_details jsonb;
 begin
@@ -1962,26 +2059,38 @@ begin
     raise exception 'Premium requires a long (buy) broker hedge; discount requires a short (sell) broker hedge.';
   end if;
   v_hedge_dir := case when v_short then 'long' else 'short' end;
-  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
-  if v_oz_per_lot is null then
-    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  v_lot_basis := coalesce(
+    nullif(btrim(p_legs ->> 'lotBasis'), ''),
+    nullif(btrim(v_op.trade_legs ->> 'lotBasis'), ''),
+    'oz'
+  );
+  if v_lot_basis not in ('oz', 'metric') then
+    raise exception 'Broker lot basis must be oz or metric.';
   end if;
-  v_lot_step := public.lot_step(v_op.asset_code);
+  v_units_per_lot := public.hedge_units_per_lot(v_op.asset_code, v_lot_basis);
+  v_lot_step := public.hedge_lot_step(v_op.asset_code, v_lot_basis);
+  v_price_unit := public.hedge_price_unit(v_op.asset_code, v_lot_basis);
+  v_hedge_unit := split_part(v_price_unit, '/', 2);
+  v_equivalent_kg := public.hedge_equivalent_kg(v_op.asset_code, v_lot_basis, v_lots);
+  if v_units_per_lot is null or v_lot_step is null or v_price_unit is null then
+    raise exception 'Hedge lot sizing is defined only for XAU and XAG; operation asset is %.', v_op.asset_code;
+  end if;
   if v_lots < v_lot_step
      or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6 then
-    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
-      v_op.asset_code, v_lot_step, v_lot_step;
+    raise exception 'Broker lot size for % (% basis) must be at least % and a multiple of %.',
+      v_op.asset_code, v_lot_basis, v_lot_step, v_lot_step;
   end if;
 
   select count(*) into v_existing_tranches
     from public.operation_partial_closings where operation_id = v_op.id;
   if v_existing_tranches > 0 and v_op.trade_legs is not null
      and (coalesce((v_op.trade_legs ->> 'short')::boolean, true) <> v_short
+       or coalesce(nullif(btrim(v_op.trade_legs ->> 'lotBasis'), ''), 'oz') <> v_lot_basis
        or round((v_op.trade_legs ->> 'physicalQuantityKg')::numeric, 6) <> round(v_qty, 6)
        or round((v_op.trade_legs ->> 'localEntryPriceUsdPerKg')::numeric, 6) <> round(v_local_entry, 6)
        or round((v_op.trade_legs ->> 'brokerLots')::numeric, 6) <> round(v_lots, 6)
        or round((v_op.trade_legs ->> 'brokerEntryPriceUsdPerOz')::numeric, 6) <> round(v_broker_entry, 6)) then
-    raise exception 'Entry prices, quantity and lots are locked once closing tranches exist.';
+    raise exception 'Entry prices, quantity, lot basis and lots are locked once closing tranches exist.';
   end if;
 
   v_details := jsonb_build_object(
@@ -1990,16 +2099,22 @@ begin
     'hedgeSide', case when v_short then 'buy' else 'sell' end,
     'short', v_short,
     'entryPhase', true,
+    'lotBasis', v_lot_basis,
     'physicalUnit', case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'priceUnit', 'USD/' || case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'physicalQuantityKg', v_qty,
     'localEntryPriceUsdPerKg', v_local_entry,
     'brokerLots', v_lots,
     'brokerEntryPriceUsdPerOz', v_broker_entry,
+    'brokerEntryPrice', v_broker_entry,
+    'brokerPriceUnit', v_price_unit,
+    'hedgeUnit', v_hedge_unit,
     'effectiveHedgeDirection', v_hedge_dir,
-    'ozPerLot', v_oz_per_lot,
-    'hedgeOunces', v_lots * v_oz_per_lot,
-    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4)
+    'ozPerLot', public.oz_per_lot(v_op.asset_code),
+    'unitsPerLot', v_units_per_lot,
+    'hedgeUnits', v_lots * v_units_per_lot,
+    'hedgeOunces', public.hedge_to_ounces(v_op.asset_code, v_lot_basis, v_lots),
+    'equivalentKg', v_equivalent_kg
   );
 
   -- No P&L until a closing (partial or full) is recorded; gross/net come from tranche sums.
@@ -2011,10 +2126,10 @@ begin
 
   perform public.write_audit_log(
     'trade_legs_saved', 'operations', v_op.id,
-    format('Entry saved (%s %s @ %s USD/%s local, %s lots / %s oz @ %s USD/oz broker)',
+    format('Entry saved (%s %s @ %s USD/%s local, %s lots / %s %s @ %s %s broker)',
            v_qty, case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
            v_local_entry, case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
-           v_lots, v_lots * v_oz_per_lot, v_broker_entry)
+           v_lots, v_lots * v_units_per_lot, v_hedge_unit, v_broker_entry, v_price_unit)
   );
   return v_details;
 end;
@@ -2112,8 +2227,12 @@ declare
   v_swap numeric;
   v_commissions numeric;
   v_net numeric;
-  v_oz_per_lot numeric;
+  v_lot_basis text;
+  v_units_per_lot numeric;
   v_lot_step numeric;
+  v_price_unit text;
+  v_hedge_unit text;
+  v_equivalent_kg numeric;
   v_result jsonb;
 begin
   if not public.is_admin() then
@@ -2147,15 +2266,27 @@ begin
   if v_buy_sell is null or v_capital < 0 or v_lots < 0 or v_commissions < 0 then
     raise exception 'Invalid bank hedging profit, capital, lots or commissions.';
   end if;
-  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
-  if v_oz_per_lot is null then
-    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
+  v_lot_basis := coalesce(
+    nullif(btrim(p_details ->> 'lotBasis'), ''),
+    nullif(btrim(v_op.trade_legs ->> 'lotBasis'), ''),
+    nullif(btrim(v_op.bank_hedging_details ->> 'lotBasis'), ''),
+    'oz'
+  );
+  if v_lot_basis not in ('oz', 'metric') then
+    raise exception 'Broker lot basis must be oz or metric.';
   end if;
-  v_lot_step := public.lot_step(v_op.asset_code);
+  v_units_per_lot := public.hedge_units_per_lot(v_op.asset_code, v_lot_basis);
+  v_lot_step := public.hedge_lot_step(v_op.asset_code, v_lot_basis);
+  v_price_unit := public.hedge_price_unit(v_op.asset_code, v_lot_basis);
+  v_hedge_unit := split_part(v_price_unit, '/', 2);
+  v_equivalent_kg := public.hedge_equivalent_kg(v_op.asset_code, v_lot_basis, v_lots);
+  if v_units_per_lot is null or v_lot_step is null or v_price_unit is null then
+    raise exception 'Hedge lot sizing is defined only for XAU and XAG; operation asset is %.', v_op.asset_code;
+  end if;
   if v_lots > 0 and (v_lots < v_lot_step
      or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
-    raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
-      v_op.asset_code, v_lot_step, v_lot_step;
+    raise exception 'Broker lot size for % (% basis) must be at least % and a multiple of %.',
+      v_op.asset_code, v_lot_basis, v_lot_step, v_lot_step;
   end if;
 
   v_net := round(v_buy_sell + v_swap - v_commissions, 2);
@@ -2166,8 +2297,14 @@ begin
     'buySellProfitUsd', v_buy_sell,
     'capitalUsedUsd', v_capital,
     'brokerLots', v_lots,
-    'ozPerLot', v_oz_per_lot,
-    'hedgeOunces', v_lots * v_oz_per_lot,
+    'lotBasis', v_lot_basis,
+    'brokerPriceUnit', v_price_unit,
+    'hedgeUnit', v_hedge_unit,
+    'ozPerLot', public.oz_per_lot(v_op.asset_code),
+    'unitsPerLot', v_units_per_lot,
+    'hedgeUnits', v_lots * v_units_per_lot,
+    'hedgeOunces', public.hedge_to_ounces(v_op.asset_code, v_lot_basis, v_lots),
+    'equivalentKg', v_equivalent_kg,
     'swapUsd', v_swap,
     'swapBasis', 'global_regardless_of_position',
     'totalCommissionsUsd', v_commissions,
@@ -2214,8 +2351,12 @@ declare
   v_buy_sell numeric;
   v_swap numeric;
   v_capital numeric;
-  v_oz_per_lot numeric;
+  v_lot_basis text;
+  v_units_per_lot numeric;
   v_lot_step numeric;
+  v_price_unit text;
+  v_hedge_unit text;
+  v_equivalent_kg numeric;
   v_entry_qty numeric;
   v_entry_lots numeric;
   v_local_entry numeric;
@@ -2251,13 +2392,20 @@ begin
     raise exception 'Maximum of 20 partial closing tranches reached.';
   end if;
 
-  v_oz_per_lot := public.oz_per_lot(v_op.asset_code);
-  if v_oz_per_lot is null then
-    raise exception 'Hedge lot sizing is defined only for XAU (100 oz/lot) and XAG (5,000 oz/lot); operation asset is %.', v_op.asset_code;
-  end if;
-
   -- Bank hedging tranches use buy/sell profit + global swap, not kg/local prices.
   if v_op.operation_type = 'bank_hedging' then
+    v_lot_basis := coalesce(
+      nullif(btrim(p_legs ->> 'lotBasis'), ''),
+      nullif(btrim(v_op.bank_hedging_details ->> 'lotBasis'), ''),
+      'oz'
+    );
+    if v_lot_basis not in ('oz', 'metric') then
+      raise exception 'Broker lot basis must be oz or metric.';
+    end if;
+    v_units_per_lot := public.hedge_units_per_lot(v_op.asset_code, v_lot_basis);
+    v_lot_step := public.hedge_lot_step(v_op.asset_code, v_lot_basis);
+    v_price_unit := public.hedge_price_unit(v_op.asset_code, v_lot_basis);
+    v_hedge_unit := split_part(v_price_unit, '/', 2);
     v_lots := coalesce((p_legs ->> 'closedBrokerLots')::numeric, 0);
     v_capital := coalesce((p_legs ->> 'capitalUsedUsd')::numeric, 0);
     v_buy_sell := (p_legs ->> 'buySellProfitUsd')::numeric;
@@ -2269,12 +2417,15 @@ begin
     if v_buy_sell is null or v_lots < 0 or v_capital < 0 or v_commissions < 0 then
       raise exception 'Bank hedging tranche requires buySellProfitUsd and non-negative lots, capital and commissions.';
     end if;
-    v_lot_step := public.lot_step(v_op.asset_code);
+    if v_units_per_lot is null or v_lot_step is null or v_price_unit is null then
+      raise exception 'Hedge lot sizing is defined only for XAU and XAG; operation asset is %.', v_op.asset_code;
+    end if;
     if v_lots > 0 and (v_lots < v_lot_step
        or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
-      raise exception 'Broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
-        v_op.asset_code, v_lot_step, v_lot_step;
+      raise exception 'Broker lot size for % (% basis) must be at least % and a multiple of %.',
+        v_op.asset_code, v_lot_basis, v_lot_step, v_lot_step;
     end if;
+    v_equivalent_kg := public.hedge_equivalent_kg(v_op.asset_code, v_lot_basis, v_lots);
     if v_op.bank_hedging_details ? 'brokerLots' then
       select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
         from public.operation_partial_closings where operation_id = v_op.id;
@@ -2295,8 +2446,14 @@ begin
       'buySellProfitUsd', v_buy_sell,
       'capitalUsedUsd', v_capital,
       'closedBrokerLots', v_lots,
-      'ozPerLot', v_oz_per_lot,
-      'hedgeOunces', v_lots * v_oz_per_lot,
+      'lotBasis', v_lot_basis,
+      'brokerPriceUnit', v_price_unit,
+      'hedgeUnit', v_hedge_unit,
+      'ozPerLot', public.oz_per_lot(v_op.asset_code),
+      'unitsPerLot', v_units_per_lot,
+      'hedgeUnits', v_lots * v_units_per_lot,
+      'hedgeOunces', public.hedge_to_ounces(v_op.asset_code, v_lot_basis, v_lots),
+      'equivalentKg', v_equivalent_kg,
       'swapUsd', v_swap,
       'swapBasis', 'global_regardless_of_position',
       'beforeCommissionsUsd', round(v_buy_sell + v_swap, 2),
@@ -2345,6 +2502,17 @@ begin
   v_local_close := (p_legs ->> 'localClosingPriceUsdPerKg')::numeric;
   v_broker_close := (p_legs ->> 'brokerClosePriceUsdPerOz')::numeric;
   v_full_close := coalesce((p_legs ->> 'fullClose')::boolean, false);
+  v_lot_basis := coalesce(nullif(btrim(v_op.trade_legs ->> 'lotBasis'), ''), 'oz');
+  if v_lot_basis not in ('oz', 'metric') then
+    raise exception 'Broker lot basis must be oz or metric.';
+  end if;
+  v_units_per_lot := public.hedge_units_per_lot(v_op.asset_code, v_lot_basis);
+  v_lot_step := public.hedge_lot_step(v_op.asset_code, v_lot_basis);
+  v_price_unit := public.hedge_price_unit(v_op.asset_code, v_lot_basis);
+  v_hedge_unit := split_part(v_price_unit, '/', 2);
+  if v_units_per_lot is null or v_lot_step is null or v_price_unit is null then
+    raise exception 'Hedge lot sizing is defined only for XAU and XAG; operation asset is %.', v_op.asset_code;
+  end if;
 
   select coalesce(sum((details ->> 'closedQuantityKg')::numeric), 0),
          coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0)
@@ -2363,11 +2531,10 @@ begin
      or v_broker_close is null or v_broker_close < 0 then
     raise exception 'Closing requires a positive closed quantity and non-negative local and broker closing prices.';
   end if;
-  v_lot_step := public.lot_step(v_op.asset_code);
   if v_lots > 0 and (v_lots < v_lot_step
      or abs(v_lots / v_lot_step - round(v_lots / v_lot_step)) > 1e-6) then
-    raise exception 'Closed broker lot size for % must be at least % and a multiple of % (e.g. 0.2 is valid).',
-      v_op.asset_code, v_lot_step, v_lot_step;
+    raise exception 'Closed broker lot size for % (% basis) must be at least % and a multiple of %.',
+      v_op.asset_code, v_lot_basis, v_lot_step, v_lot_step;
   end if;
   if v_closed_qty + v_qty > v_entry_qty + 1e-8 then
     raise exception 'Cumulative closed quantity exceeds operation entry quantity.';
@@ -2391,7 +2558,7 @@ begin
   );
   v_hedge := round(
     (case when v_short then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end)
-    * (v_lots * v_oz_per_lot), 2
+    * (v_lots * v_units_per_lot), 2
   );
   v_commissions := round(
     coalesce((p_legs ->> 'localCommissionUsd')::numeric, 0)
@@ -2407,16 +2574,21 @@ begin
     v_op.id, v_tranche, round(v_net_after - v_expenses_deducted, 2), null
   );
 
+  v_equivalent_kg := public.hedge_equivalent_kg(v_op.asset_code, v_lot_basis, v_lots);
   v_details := p_legs || jsonb_build_object(
     'strategy', case when v_short then 'premium' else 'discount' end,
     'closingType', v_closing_type,
     'effectiveHedgeDirection', case when v_short then 'long' else 'short' end,
     'entryPhase', false,
+    'lotBasis', v_lot_basis,
+    'brokerPriceUnit', v_price_unit,
+    'hedgeUnit', v_hedge_unit,
     'physicalUnit', case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'priceUnit', 'USD/' || case when v_op.asset_code = 'XAU' then 'g' else 'kg' end,
     'physicalQuantityKg', v_entry_qty,
     'localEntryPriceUsdPerKg', v_local_entry,
     'brokerEntryPriceUsdPerOz', v_broker_entry,
+    'brokerEntryPrice', v_broker_entry,
     'brokerLots', v_entry_lots,
     'totalOperationSaleUsd', round(v_entry_qty * v_local_entry, 2),
     'closedEntrySaleUsd', round(v_qty * v_local_entry, 2),
@@ -2424,11 +2596,16 @@ begin
     'brokerPriceDiffUsdPerOz', round(
       case when v_short then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end, 4
     ),
+    'brokerPriceDiffUsdPerUnit', round(
+      case when v_short then v_broker_close - v_broker_entry else v_broker_entry - v_broker_close end, 4
+    ),
     'closedQuantityKg', v_qty,
     'closedBrokerLots', v_lots,
     'localClosingPriceUsdPerKg', v_local_close,
     'brokerClosePriceUsdPerOz', v_broker_close,
-    'ozPerLot', v_oz_per_lot,
+    'brokerClosePrice', v_broker_close,
+    'ozPerLot', public.oz_per_lot(v_op.asset_code),
+    'unitsPerLot', v_units_per_lot,
     'physicalResultUsd', v_physical,
     'hedgeResultUsd', v_hedge,
     'beforeCommissionsUsd', round(v_physical + v_hedge, 2),
@@ -2437,8 +2614,9 @@ begin
     'expensesDeductedUsd', v_expenses_deducted,
     'investorShares', v_shares,
     'distributionPosted', true,
-    'hedgeOunces', v_lots * v_oz_per_lot,
-    'equivalentKg', round(v_lots * v_oz_per_lot / 32.1507466, 4)
+    'hedgeUnits', v_lots * v_units_per_lot,
+    'hedgeOunces', public.hedge_to_ounces(v_op.asset_code, v_lot_basis, v_lots),
+    'equivalentKg', v_equivalent_kg
   );
 
   insert into public.operation_partial_closings (
@@ -2541,6 +2719,21 @@ grant execute on function public.oz_per_lot(text) to authenticated, service_role
 revoke all on function public.lot_step(text) from public, anon;
 grant execute on function public.lot_step(text) to authenticated, service_role;
 
+revoke all on function public.hedge_lot_step(text, text) from public, anon;
+grant execute on function public.hedge_lot_step(text, text) to authenticated, service_role;
+
+revoke all on function public.hedge_units_per_lot(text, text) from public, anon;
+grant execute on function public.hedge_units_per_lot(text, text) to authenticated, service_role;
+
+revoke all on function public.hedge_price_unit(text, text) from public, anon;
+grant execute on function public.hedge_price_unit(text, text) to authenticated, service_role;
+
+revoke all on function public.hedge_equivalent_kg(text, text, numeric) from public, anon;
+grant execute on function public.hedge_equivalent_kg(text, text, numeric) to authenticated, service_role;
+
+revoke all on function public.hedge_to_ounces(text, text, numeric) from public, anon;
+grant execute on function public.hedge_to_ounces(text, text, numeric) to authenticated, service_role;
+
 -- Audit writes happen inside the SECURITY DEFINER RPCs below; clients cannot forge logs.
 revoke all on function public.write_audit_log(text, text, uuid, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.write_audit_log(text, text, uuid, text, text, jsonb) to service_role;
@@ -2569,8 +2762,8 @@ grant execute on function public.record_fund_receipt(text, numeric, text, text) 
 revoke all on function public.record_fund_payment(text, numeric, text, text, text, uuid) from public, anon;
 grant execute on function public.record_fund_payment(text, numeric, text, text, text, uuid) to authenticated, service_role;
 
-revoke all on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text) from public, anon;
-grant execute on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text) to authenticated, service_role;
+revoke all on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text, text) from public, anon;
+grant execute on function public.create_and_record_operation(text, text, text, numeric, numeric, numeric, numeric, text, text) to authenticated, service_role;
 
 revoke all on function public.start_operation(uuid) from public, anon;
 grant execute on function public.start_operation(uuid) to authenticated, service_role;

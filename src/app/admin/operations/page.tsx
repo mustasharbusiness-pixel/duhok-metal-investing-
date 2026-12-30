@@ -64,6 +64,7 @@ type PartialClosing = {
 
 type LegForm = {
   short: boolean
+  lotBasis: LotBasis
   physicalQuantityKg: string
   localEntryPriceUsdPerKg: string
   brokerLots: string
@@ -93,6 +94,7 @@ type BankHedgingForm = {
   swapBroker: string
   buySellProfitUsd: string
   capitalUsedUsd: string
+  lotBasis: LotBasis
   brokerLots: string
   swapUsd: string
   localCommissionUsd: string
@@ -120,10 +122,44 @@ const opTypes = [
   ['bank_hedging', 'Bank hedging'],
 ] as const
 
-// XAG: 1.0 lot = 5,000 oz, minimum lot step 0.01 (50 oz);
-// XAU: 1.0 lot = 100 oz, minimum lot step 0.001 (0.1 oz).
-const ozPerLot = (assetCode: string) => (assetCode === 'XAU' ? 100 : assetCode === 'XAG' ? 5000 : 0)
-const lotStep = (assetCode: string) => (assetCode === 'XAU' ? 0.001 : assetCode === 'XAG' ? 0.01 : 0.001)
+type LotBasis = 'oz' | 'metric'
+
+// Two broker lot bases, one identical P&L formula:
+// hedge P/L = broker price difference x (lots x unitsPerLot), with broker price
+// quoted in brokerPriceUnit (USD per hedgeUnit).
+//   oz:     XAG 1.0 lot = 5,000 oz (step 0.01 = 50 oz), XAU 1.0 lot = 100 oz (step 0.001 = 0.1 oz), USD/oz
+//   metric: 1.0 lot = 1 kg = 1,000 g (step 0.001 = 1 g); XAG USD/kg (1 kg/lot), XAU USD/g (1,000 g/lot)
+const hedgeMeta = (assetCode: string, basis: LotBasis = 'oz') =>
+  basis === 'metric'
+    ? {
+        basis: 'metric' as LotBasis,
+        step: 0.001,
+        unitsPerLot: assetCode === 'XAU' ? 1000 : 1,
+        hedgeUnit: assetCode === 'XAU' ? 'g' : 'kg',
+        brokerPriceUnit: assetCode === 'XAU' ? 'USD/g' : 'USD/kg',
+        gramsPerUnit: assetCode === 'XAU' ? 1 : 1000,
+      }
+    : {
+        basis: 'oz' as LotBasis,
+        step: assetCode === 'XAU' ? 0.001 : 0.01,
+        unitsPerLot: assetCode === 'XAU' ? 100 : 5000,
+        hedgeUnit: 'oz',
+        brokerPriceUnit: 'USD/oz',
+        gramsPerUnit: 31.1034768,
+      }
+const detailValue = (d: unknown, key: string) =>
+  d && typeof d === 'object' ? (d as Record<string, unknown>)[key] : undefined
+const basisOf = (d?: unknown): LotBasis => (detailValue(d, 'lotBasis') === 'metric' ? 'metric' : 'oz')
+const unitsPerLotOf = (assetCode: string, d?: unknown) => {
+  const v = detailValue(d, 'unitsPerLot')
+  return v != null ? Number(v) : hedgeMeta(assetCode, basisOf(d)).unitsPerLot
+}
+const hedgeUnitOf = (assetCode: string, d?: unknown) =>
+  String(detailValue(d, 'hedgeUnit') ?? hedgeMeta(assetCode, basisOf(d)).hedgeUnit)
+const brokerPriceUnitOf = (assetCode: string, d?: unknown) =>
+  String(detailValue(d, 'brokerPriceUnit') ?? hedgeMeta(assetCode, basisOf(d)).brokerPriceUnit)
+const toOunces = (units: number, unit: string) =>
+  unit === 'oz' ? units : unit === 'kg' ? units * 32.1507466 : units / 31.1034768
 // Gold physical quantities and local prices are in grams / USD per gram;
 // silver physical quantities and local prices are in kilograms / USD per kg.
 const qtyUnit = (assetCode: string) => (assetCode === 'XAU' ? 'g' : 'kg')
@@ -148,20 +184,26 @@ function calcLeg(args: {
   brokerClose: number
   localComm: number
   brokerComm: number
-  ozPerLot: number
+  unitsPerLot: number
+  hedgeUnit: string
+  brokerPriceUnit: string
 }) {
-  const ounces = args.lots * args.ozPerLot
+  const hedgeUnits = args.lots * args.unitsPerLot
+  const ounces = toOunces(hedgeUnits, args.hedgeUnit)
   const physical = r2(
     (args.short ? args.localEntry - args.localClose : args.localClose - args.localEntry) * args.qtyKg,
   )
   const hedge = r2(
-    (args.short ? args.brokerClose - args.brokerEntry : args.brokerEntry - args.brokerClose) * ounces,
+    (args.short ? args.brokerClose - args.brokerEntry : args.brokerEntry - args.brokerClose) * hedgeUnits,
   )
   const before = r2(physical + hedge)
   const commissions = r2(args.localComm + args.brokerComm)
   return {
+    hedgeUnits,
+    unitsPerLot: args.unitsPerLot,
+    hedgeUnit: args.hedgeUnit,
+    brokerPriceUnit: args.brokerPriceUnit,
     ounces,
-    ozPerLot: args.ozPerLot,
     equivalentKg: r2(ounces / 32.1507466),
     physical,
     hedge,
@@ -173,6 +215,7 @@ function calcLeg(args: {
 
 const emptyLegs: LegForm = {
   short: true,
+  lotBasis: 'oz',
   physicalQuantityKg: '',
   localEntryPriceUsdPerKg: '',
   brokerLots: '0.01',
@@ -202,6 +245,7 @@ const emptyBank: BankHedgingForm = {
   swapBroker: '',
   buySellProfitUsd: '',
   capitalUsedUsd: '0',
+  lotBasis: 'oz',
   brokerLots: '0',
   swapUsd: '0',
   localCommissionUsd: '0',
@@ -220,6 +264,7 @@ const emptyBankTranche: BankTrancheForm = {
 function legPayload(form: LegForm) {
   return {
     short: form.short,
+    lotBasis: form.lotBasis,
     physicalQuantityKg: Number(form.physicalQuantityKg),
     localEntryPriceUsdPerKg: Number(form.localEntryPriceUsdPerKg),
     brokerLots: num(form.brokerLots),
@@ -306,7 +351,7 @@ function Breakdown({
         </div>
         <div>
           <span className="text-slate-400">{t("Broker price difference (")}{short ? t("close - entry, long hedge") : t("entry - close, short hedge")})</span>
-          <p className="tabular-nums">{diff.toFixed(4)} {t("USD/oz x")} {lots} {t("lots x")} {calc.ozPerLot} {t("oz/lot (")}{calc.ounces} {t("oz)")}</p>
+          <p className="tabular-nums">{diff.toFixed(4)} {calc.brokerPriceUnit} {t("x")} {lots} {t("lots x")} {calc.unitsPerLot} {calc.hedgeUnit}{t("/lot")} ({calc.hedgeUnits.toLocaleString('en-US')} {calc.hedgeUnit} ≈ {r2(calc.ounces)} {t("oz")})</p>
         </div>
         <div>
           <span className="text-slate-400">{t("Broker hedge result")}</span>
@@ -357,11 +402,15 @@ function calcBank(args: {
   swapUsd: number
   localCommissionUsd: number
   brokerCommissionUsd: number
-  ozPerLot: number
+  unitsPerLot: number
+  hedgeUnit: string
 }) {
   const commissions = r2(args.localCommissionUsd + args.brokerCommissionUsd)
+  const hedgeUnits = args.brokerLots * args.unitsPerLot
   return {
-    ounces: r2(args.brokerLots * args.ozPerLot),
+    hedgeUnits: r2(hedgeUnits),
+    hedgeUnit: args.hedgeUnit,
+    ounces: r2(toOunces(hedgeUnits, args.hedgeUnit)),
     beforeCommissions: r2(args.buySellProfitUsd + args.swapUsd),
     commissions,
     netProfit: r2(args.buySellProfitUsd + args.swapUsd - commissions),
@@ -374,6 +423,7 @@ function bankPayload(form: BankHedgingForm) {
     swapBroker: form.swapBroker.trim() || null,
     buySellProfitUsd: num(form.buySellProfitUsd),
     capitalUsedUsd: num(form.capitalUsedUsd),
+    lotBasis: form.lotBasis,
     brokerLots: num(form.brokerLots),
     swapUsd: num(form.swapUsd),
     localCommissionUsd: num(form.localCommissionUsd),
@@ -400,18 +450,22 @@ function strategyLabel(type: string, tr: (s: string) => string) {
   return type.replaceAll('_', ' ')
 }
 
-function trancheColumns(isBank: boolean, assetCode: string, tr: (s: string) => string): string[] {
+function trancheColumns(isBank: boolean, assetCode: string, basis: LotBasis, tr: (s: string) => string): string[] {
+  const lotHead = tr(`Lots (${hedgeMeta(assetCode, basis).hedgeUnit})`)
   return isBank
-    ? ['#', tr("Lots (oz)"), tr("Capital used"), tr("Buy/sell profit"), tr("Global swap"), tr("Commissions"), tr("Net USD"), tr("Note")]
-    : ['#', tr("Type"), tr(`Qty (${qtyUnit(assetCode)})`), tr("Lots (oz)"), tr("Local P/L"), tr("Hedge P/L"), tr("Commissions"), tr("Net USD"), tr("Note")]
+    ? ['#', lotHead, tr("Capital used"), tr("Buy/sell profit"), tr("Global swap"), tr("Commissions"), tr("Net USD"), tr("Note")]
+    : ['#', tr("Type"), tr(`Qty (${qtyUnit(assetCode)})`), lotHead, tr("Local P/L"), tr("Hedge P/L"), tr("Commissions"), tr("Net USD"), tr("Note")]
 }
 
-function trancheRow(p: PartialClosing, isBank: boolean, tr: (s: string) => string): (string | number)[] {
+function trancheRow(p: PartialClosing, isBank: boolean, assetCode: string, tr: (s: string) => string): (string | number)[] {
   const d = p.details || {}
+  const unit = hedgeUnitOf(assetCode, d)
+  const units = d.hedgeUnits != null ? Number(d.hedgeUnits) : Number(d.hedgeOunces ?? 0)
+  const lotText = `${Number(d.closedBrokerLots ?? 0)} (${units.toLocaleString('en-US')} ${unit})`
   if (isBank) {
     return [
       p.tranche_number,
-      `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`,
+      lotText,
       usd(Number(d.capitalUsedUsd ?? 0)),
       usd(Number(d.buySellProfitUsd ?? 0)),
       usd(Number(d.swapUsd ?? 0)),
@@ -424,7 +478,7 @@ function trancheRow(p: PartialClosing, isBank: boolean, tr: (s: string) => strin
     p.tranche_number,
     d.closingType === 'full' ? tr("Full") : tr("Partial"),
     Number(d.closedQuantityKg ?? 0),
-    `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`,
+    lotText,
     usd(Number(d.physicalResultUsd ?? 0)),
     usd(Number(d.hedgeResultUsd ?? 0)),
     usd(Number(d.totalCommissionsUsd ?? 0)),
@@ -542,7 +596,18 @@ export default function AdminOperationsPage() {
     })
   }, [operations, opQuery, opStatusFilter])
 
-  const entryOunces = r2(num(legs.brokerLots) * ozPerLot(selected?.asset_code || assetCode))
+  const activeAssetCode = selected?.asset_code || assetCode
+  const activeBasis: LotBasis = selected
+    ? basisOf(selected.trade_legs || selected.bank_hedging_details)
+    : legs.lotBasis
+  const activeMeta = hedgeMeta(activeAssetCode, activeBasis)
+  const formMeta = hedgeMeta(activeAssetCode, legs.lotBasis)
+  const wizardMeta = hedgeMeta(assetCode, legs.lotBasis)
+  const bankMeta = hedgeMeta(activeAssetCode, basisOf(selected?.bank_hedging_details || bank))
+  const entryHedgeUnits = r2(num(legs.brokerLots) * formMeta.unitsPerLot)
+  const entryEquivKg = r2(toOunces(num(legs.brokerLots) * formMeta.unitsPerLot, formMeta.hedgeUnit) / 32.1507466)
+  const wizardHedgeUnits = r2(num(legs.brokerLots) * wizardMeta.unitsPerLot)
+  const wizardEquivKg = r2(toOunces(num(legs.brokerLots) * wizardMeta.unitsPerLot, wizardMeta.hedgeUnit) / 32.1507466)
   const entrySaved = Boolean(
     selected?.trade_legs?.localEntryPriceUsdPerKg != null &&
       selected?.trade_legs?.brokerEntryPriceUsdPerOz != null &&
@@ -561,9 +626,11 @@ export default function AdminOperationsPage() {
         brokerClose: num(tranche.brokerClosePriceUsdPerOz),
         localComm: num(tranche.localCommissionUsd),
         brokerComm: num(tranche.brokerCommissionUsd),
-        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
+        unitsPerLot: unitsPerLotOf(activeAssetCode, selected?.trade_legs || legs),
+        hedgeUnit: hedgeUnitOf(activeAssetCode, selected?.trade_legs || legs),
+        brokerPriceUnit: brokerPriceUnitOf(activeAssetCode, selected?.trade_legs || legs),
       }),
-    [tranche, isPremium, selected, legs, assetCode],
+    [tranche, isPremium, selected, legs, activeAssetCode],
   )
   const bankPreview = useMemo(
     () =>
@@ -574,9 +641,10 @@ export default function AdminOperationsPage() {
         swapUsd: num(bank.swapUsd),
         localCommissionUsd: num(bank.localCommissionUsd),
         brokerCommissionUsd: num(bank.brokerCommissionUsd),
-        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
+        unitsPerLot: unitsPerLotOf(activeAssetCode, selected?.bank_hedging_details || bank),
+        hedgeUnit: hedgeUnitOf(activeAssetCode, selected?.bank_hedging_details || bank),
       }),
-    [bank, selected, assetCode],
+    [bank, selected, activeAssetCode],
   )
   const bankTranchePreview = useMemo(
     () =>
@@ -587,9 +655,10 @@ export default function AdminOperationsPage() {
         swapUsd: num(bankTranche.swapUsd),
         localCommissionUsd: num(bankTranche.localCommissionUsd),
         brokerCommissionUsd: num(bankTranche.brokerCommissionUsd),
-        ozPerLot: ozPerLot(selected?.asset_code || assetCode),
+        unitsPerLot: unitsPerLotOf(activeAssetCode, selected?.bank_hedging_details),
+        hedgeUnit: hedgeUnitOf(activeAssetCode, selected?.bank_hedging_details),
       }),
-    [bankTranche, selected, assetCode],
+    [bankTranche, selected, activeAssetCode],
   )
   const closedKg = r2(partials.reduce((s, p) => s + Number(p.details?.closedQuantityKg ?? 0), 0))
   const closedLots = r2(partials.reduce((s, p) => s + Number(p.details?.closedBrokerLots ?? 0), 0))
@@ -689,22 +758,25 @@ export default function AdminOperationsPage() {
     setError('')
     setMessage('')
     const saved = o.trade_legs
+    const bh = o.bank_hedging_details
+    const basis = basisOf(saved || bh)
     const short = o.operation_type !== 'local_purchase_comex'
     setLegs({
       short,
+      lotBasis: basis,
       physicalQuantityKg: saved?.physicalQuantityKg != null ? String(saved.physicalQuantityKg) : String(o.quantity_used),
       localEntryPriceUsdPerKg: saved?.localEntryPriceUsdPerKg != null ? String(saved.localEntryPriceUsdPerKg) : '',
-      brokerLots: saved?.brokerLots != null ? String(saved.brokerLots) : String(lotStep(o.asset_code)),
+      brokerLots: saved?.brokerLots != null ? String(saved.brokerLots) : String(hedgeMeta(o.asset_code, basis).step),
       brokerEntryPriceUsdPerOz: saved?.brokerEntryPriceUsdPerOz != null ? String(saved.brokerEntryPriceUsdPerOz) : '',
     })
     setTranche({ ...emptyTranche })
-    const bh = o.bank_hedging_details
     setBank({
       freeSwapBroker: bh?.freeSwapBroker != null ? String(bh.freeSwapBroker) : '',
       swapBroker: bh?.swapBroker != null ? String(bh.swapBroker) : '',
       buySellProfitUsd: bh?.buySellProfitUsd != null ? String(bh.buySellProfitUsd) : '',
       capitalUsedUsd: bh?.capitalUsedUsd != null ? String(bh.capitalUsedUsd) : '0',
-      brokerLots: bh?.brokerLots != null ? String(bh.brokerLots) : String(lotStep(o.asset_code)),
+      lotBasis: basis,
+      brokerLots: bh?.brokerLots != null ? String(bh.brokerLots) : String(hedgeMeta(o.asset_code, basis).step),
       swapUsd: bh?.swapUsd != null ? String(bh.swapUsd) : '0',
       localCommissionUsd: bh?.localCommissionUsd != null ? String(bh.localCommissionUsd) : '0',
       brokerCommissionUsd: bh?.brokerCommissionUsd != null ? String(bh.brokerCommissionUsd) : '0',
@@ -768,6 +840,7 @@ export default function AdminOperationsPage() {
         p_broker_entry: num(legs.brokerEntryPriceUsdPerOz),
         p_lots: num(legs.brokerLots),
         p_description: description.trim() || null,
+        p_lot_basis: legs.lotBasis,
       })
       if (rpcError) throw rpcError
       const created = data as { id?: string; operation_number?: number; snapshotCount?: number } | null
@@ -1003,8 +1076,11 @@ export default function AdminOperationsPage() {
     const tl = o.trade_legs
     if (!tl) return
     const isPremiumOp = Boolean(tl.short ?? o.operation_type !== 'local_purchase_comex')
-    const ozPer = Number(tl.ozPerLot ?? ozPerLot(o.asset_code))
+    const unitsPerLot = unitsPerLotOf(o.asset_code, tl)
+    const hedgeUnit = hedgeUnitOf(o.asset_code, tl)
+    const brokerPriceUnit = brokerPriceUnitOf(o.asset_code, tl)
     const lots = Number(tl.brokerLots ?? 0)
+    const hedgeUnits = r2(lots * unitsPerLot)
     const u = qtyUnit(o.asset_code)
     const pu = priceUnit(o.asset_code)
     const entryQty = Number(tl.physicalQuantityKg ?? o.quantity_used)
@@ -1025,8 +1101,8 @@ export default function AdminOperationsPage() {
           [te("Asset quantity"), `${entryQty.toLocaleString('en-US')} ${u}`],
           [isPremiumOp ? te("Local sell entry price") : te("Local buy entry price"), `${usd(localEntry)} ${pu}`],
           [te("Total operation entry sale / purchase value"), `${usd(r2(entryQty * localEntry))} USD (${entryQty.toLocaleString('en-US')} x ${usd(localEntry)})`],
-          [isPremiumOp ? te("Broker buy entry price") : te("Broker sell entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
-          [te("Broker lot size / hedge"), `${lots} lots / ${Number(tl.hedgeOunces ?? r2(lots * ozPer)).toLocaleString('en-US')} oz (${ozPer} oz/lot)`],
+          [isPremiumOp ? te("Broker buy entry price") : te("Broker sell entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} ${brokerPriceUnit}`],
+          [te("Broker lot size / hedge"), `${lots} lots / ${hedgeUnits.toLocaleString('en-US')} ${hedgeUnit} (${unitsPerLot} ${hedgeUnit}/lot; ≈ ${r2(toOunces(hedgeUnits, hedgeUnit))} oz)`],
           [te("Valuation price"), `${usd(o.valuation_price_usd)} ${pu}`],
           [te("Eligible capital / value"), `${Number(o.total_eligible_balance).toLocaleString('en-US')} ${u} / ${usd(shares)} USD`],
           [te("Extra expenses so far"), `${usd(o.total_expenses_usd)} USD`],
@@ -1098,7 +1174,9 @@ export default function AdminOperationsPage() {
     const expenseThisClosingFallback = isFinalClosing ? expenses : 0
     const cumulativeNet = r2(cumulativeGross - expenses)
     const tl = selected.trade_legs || {}
-    const ozPer = Number(d.ozPerLot ?? tl.ozPerLot ?? ozPerLot(selected.asset_code))
+    const unitsPerLot = unitsPerLotOf(selected.asset_code, d.unitsPerLot != null ? d : tl)
+    const hedgeUnit = hedgeUnitOf(selected.asset_code, d.unitsPerLot != null ? d : tl)
+    const brokerPriceUnit = brokerPriceUnitOf(selected.asset_code, d.unitsPerLot != null ? d : tl)
     const u = qtyUnit(selected.asset_code)
     const pu = priceUnit(selected.asset_code)
     const expenseThisClosing = d.expensesDeductedUsd != null ? Number(d.expensesDeductedUsd) : expenseThisClosingFallback
@@ -1117,13 +1195,13 @@ export default function AdminOperationsPage() {
           [te("Entry asset quantity"), `${entryKg.toLocaleString('en-US')} ${u}`],
           ...(isBankTranche
             ? [
-                [te("Entry broker lots"), `${entryLots} lots (${r2(entryLots * ozPer)} oz)`],
+                [te("Entry broker lots"), `${entryLots} lots (${r2(entryLots * unitsPerLot).toLocaleString('en-US')} ${hedgeUnit})`],
               ]
             : [
                 [isPremiumTranche ? te("Local sell entry price") : te("Local buy entry price"), `${usd(Number(tl.localEntryPriceUsdPerKg ?? d.localEntryPriceUsdPerKg ?? 0))} ${pu}`],
                 [te("Total operation entry sale / purchase value"), `${usd(totalSale)} USD`],
-                [isPremiumTranche ? te("Broker buy entry price") : te("Broker sell entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? d.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
-                [te("Broker lot size / hedge"), `${entryLots} lots / ${r2(entryLots * ozPer)} oz (${ozPer} oz/lot)`],
+                [isPremiumTranche ? te("Broker buy entry price") : te("Broker sell entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? d.brokerEntryPriceUsdPerOz ?? 0))} ${brokerPriceUnit}`],
+                [te("Broker lot size / hedge"), `${entryLots} lots / ${r2(entryLots * unitsPerLot).toLocaleString('en-US')} ${hedgeUnit} (${unitsPerLot} ${hedgeUnit}/lot)`],
               ]),
           [te("Cumulative closed"), isBankTranche ? `${closedLots} lots` : `${closedKg.toLocaleString('en-US')} ${u} / ${closedLots} lots`],
           [te("Remaining quantity (entry minus closed)"), isBankTranche ? `${r2(Math.max(0, entryLots - closedLots))} lots` : `${r2(Math.max(0, entryKg - closedKg)).toLocaleString('en-US')} ${u} / ${r2(Math.max(0, entryLots - closedLots))} lots`],
@@ -1140,7 +1218,7 @@ export default function AdminOperationsPage() {
         title: te(`Bank hedging closing #${p.tranche_number} calculation (global swap)`),
         columns: ['Field', 'Value'],
         rows: [
-          [te("Broker lots"), `${Number(d.closedBrokerLots ?? 0)} (${Number(d.hedgeOunces ?? 0)} oz)`],
+          [te("Broker lots"), `${Number(d.closedBrokerLots ?? 0)} (${(d.hedgeUnits != null ? Number(d.hedgeUnits) : Number(d.hedgeOunces ?? 0)).toLocaleString('en-US')} ${hedgeUnit})`],
           [te("Capital used"), `${usd(Number(d.capitalUsedUsd ?? 0))} USD`],
           [te("Buy/sell profit"), `${usd(Number(d.buySellProfitUsd ?? 0))} USD`],
           [te("Global swap (regardless of long/short)"), `${usd(Number(d.swapUsd ?? 0))} USD`],
@@ -1172,12 +1250,12 @@ export default function AdminOperationsPage() {
           [isPremiumTranche ? te("Local buying / closing price") : te("Local selling / closing price"), `${usd(localClose)} ${pu}`],
           [isPremiumTranche ? te("Local settlement of closed quantity") : te("Local proceeds of closed quantity"), `${closedQty.toLocaleString('en-US')} x ${usd(localClose)} = ${usd(Number(d.closedLocalSettlementUsd ?? r2(closedQty * localClose)))} USD`],
           [te("Local physical result"), `${usd(Number(d.physicalResultUsd ?? 0))} USD`],
-          [te("Closed broker lots"), `${closedLotsHere} lots (${Number(d.hedgeOunces ?? r2(closedLotsHere * ozPer))} oz)`],
+          [te("Closed broker lots"), `${closedLotsHere} lots (${(d.hedgeUnits != null ? Number(d.hedgeUnits) : r2(closedLotsHere * unitsPerLot)).toLocaleString('en-US')} ${hedgeUnit})`],
           [
             isPremiumTranche ? te("Broker price difference (close - entry, long hedge)") : te("Broker price difference (entry - close, short hedge)"),
-            `${usd(isPremiumTranche ? brokerClose : brokerEntry)} - ${usd(isPremiumTranche ? brokerEntry : brokerClose)} = ${priceDiff.toFixed(4)} USD/oz`,
+            `${usd(isPremiumTranche ? brokerClose : brokerEntry)} - ${usd(isPremiumTranche ? brokerEntry : brokerClose)} = ${priceDiff.toFixed(4)} ${brokerPriceUnit}`,
           ],
-          [te("Broker hedge P/L"), `${priceDiff.toFixed(4)} x ${closedLotsHere} lots x ${ozPer} oz/lot = ${usd(Number(d.hedgeResultUsd ?? 0))} USD`],
+          [te("Broker hedge P/L"), `${priceDiff.toFixed(4)} x ${closedLotsHere} lots x ${unitsPerLot} ${hedgeUnit}/lot = ${usd(Number(d.hedgeResultUsd ?? 0))} USD`],
           [te("Gross before commissions"), `${usd(Number(d.beforeCommissionsUsd ?? 0))} USD`],
           [te("Office / local commission"), `${usd(Number(d.localCommissionUsd ?? 0))} USD`],
           [te("Broker commission"), `${usd(Number(d.brokerCommissionUsd ?? 0))} USD`],
@@ -1269,13 +1347,17 @@ export default function AdminOperationsPage() {
     const tl = o.trade_legs
     if (tl) {
       const isPremiumOp = Boolean(tl.short ?? o.operation_type !== 'local_purchase_comex')
-      const ozPer = Number(tl.ozPerLot ?? ozPerLot(o.asset_code))
+      const unitsPerLot = unitsPerLotOf(o.asset_code, tl)
+      const hedgeUnit = hedgeUnitOf(o.asset_code, tl)
+      const brokerPriceUnit = brokerPriceUnitOf(o.asset_code, tl)
+      const hedgeUnits = Number(tl.hedgeUnits ?? r2(Number(tl.brokerLots ?? 0) * unitsPerLot))
       const rows: (string | number)[][] = [
         [te("Strategy"), isPremiumOp ? te("Premium (sell local / buy hedge)") : te("Discount (buy local / sell hedge)")],
+        [te("Broker lot basis"), basisOf(tl) === 'metric' ? te("kg / g (1.0 lot = 1 kg = 1,000 g)") : te("oz (broker lots)")],
         [te("Physical quantity"), `${Number(tl.physicalQuantityKg ?? 0).toLocaleString('en-US')} ${u}`],
         [isPremiumOp ? te("Local selling / entry price") : te("Local buying / entry price"), `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} ${priceUnit(o.asset_code)}`],
-        [te("Broker lots / ounces"), `${Number(tl.brokerLots ?? 0)} lots / ${Number(tl.hedgeOunces ?? 0)} oz (${ozPer} oz/lot)`],
-        [isPremiumOp ? te("Broker buying / entry price") : te("Broker selling / entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} USD/oz`],
+        [te("Broker lots / hedge"), `${Number(tl.brokerLots ?? 0)} lots / ${hedgeUnits.toLocaleString('en-US')} ${hedgeUnit} (${unitsPerLot} ${hedgeUnit}/lot)`],
+        [isPremiumOp ? te("Broker buying / entry price") : te("Broker selling / entry price"), `${usd(Number(tl.brokerEntryPriceUsdPerOz ?? 0))} ${brokerPriceUnit}`],
       ]
       sections.push({
         title: te("Premium / Discount entry data (Phase 1)"),
@@ -1295,7 +1377,7 @@ export default function AdminOperationsPage() {
           [te("Swap-paying broker"), String(bh.swapBroker || '-')],
           [te("Buy / sell profit"), `${usd(Number(bh.buySellProfitUsd ?? 0))} USD`],
           [te("Capital used"), `${usd(Number(bh.capitalUsedUsd ?? 0))} USD`],
-          [te("Broker lots / ounces"), `${Number(bh.brokerLots ?? 0)} lots / ${Number(bh.hedgeOunces ?? 0)} oz (${Number(bh.ozPerLot ?? ozPerLot(o.asset_code))} oz/lot)`],
+          [te("Broker lots / hedge"), `${Number(bh.brokerLots ?? 0)} lots / ${(bh.hedgeUnits != null ? Number(bh.hedgeUnits) : r2(Number(bh.brokerLots ?? 0) * unitsPerLotOf(o.asset_code, bh))).toLocaleString('en-US')} ${hedgeUnitOf(o.asset_code, bh)} (${unitsPerLotOf(o.asset_code, bh)} ${hedgeUnitOf(o.asset_code, bh)}/lot)`],
           [te("Global swap (regardless of long/short)"), `${usd(Number(bh.swapUsd ?? 0))} USD`],
           [te("Office / local commission"), `${usd(Number(bh.localCommissionUsd ?? 0))} USD`],
           [te("Broker commission"), `${usd(Number(bh.brokerCommissionUsd ?? 0))} USD`],
@@ -1326,8 +1408,8 @@ export default function AdminOperationsPage() {
     if (partials.length) {
       sections.push({
         title: te("Partial closing tranches"),
-        columns: trancheColumns(isBankOperation, o.asset_code, te),
-        rows: partials.map((p) => trancheRow(p, isBankOperation, te)),
+        columns: trancheColumns(isBankOperation, o.asset_code, basisOf(o.trade_legs || o.bank_hedging_details), te),
+        rows: partials.map((p) => trancheRow(p, isBankOperation, o.asset_code, te)),
       })
     }
 
@@ -1473,11 +1555,11 @@ export default function AdminOperationsPage() {
                 />
               </div>
               <div>
-                <label className={label}>{t("Broker lot size (")}{assetCode === 'XAU' ? t("min 0.001") : t("min 0.01")})</label>
+                <label className={label}>{t("Broker lot size")} {t(`(min ${wizardMeta.step} = ${r2(wizardMeta.step * wizardMeta.unitsPerLot)} ${wizardMeta.hedgeUnit})`)}</label>
                 <input
                   className={field}
                   type="number"
-                  min={lotStep(assetCode)}
+                  min={wizardMeta.step}
                   step="any"
                   value={legs.brokerLots}
                   onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })}
@@ -1485,8 +1567,27 @@ export default function AdminOperationsPage() {
                 />
               </div>
               <div>
+                <label className={label}>{t("Broker lot unit")}</label>
+                <select
+                  className={field}
+                  value={legs.lotBasis}
+                  onChange={(e) => {
+                    const nextBasis = e.target.value as LotBasis
+                    const nextMeta = hedgeMeta(assetCode, nextBasis)
+                    setLegs((prev) => ({
+                      ...prev,
+                      lotBasis: nextBasis,
+                      brokerLots: prev.brokerLots === '' ? String(nextMeta.step) : prev.brokerLots,
+                    }))
+                  }}
+                >
+                  <option value="oz">{t("Ounces (oz) — broker lots")}</option>
+                  <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                </select>
+              </div>
+              <div>
                 <label className={label}>
-                  {operationType === 'local_sale_comex' ? t("Broker buy entry price") : t("Broker sell entry price")} {t("(USD/oz)")} </label>
+                  {operationType === 'local_sale_comex' ? t("Broker buy entry price") : t("Broker sell entry price")} ({wizardMeta.brokerPriceUnit}) </label>
                 <input
                   className={field}
                   type="number"
@@ -1497,7 +1598,7 @@ export default function AdminOperationsPage() {
                   required
                 />
               </div>
-              <div className="sm:col-span-2 lg:col-span-4">
+              <div className="sm:col-span-2 lg:col-span-3">
                 <label className={label}>{t("Description (optional)")}</label>
                 <textarea
                   className={field}
@@ -1508,7 +1609,10 @@ export default function AdminOperationsPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
                 <p className="text-xs text-slate-400">
-                  {t("Tip: lot size 0.2 is accepted directly.")} </p>
+                  {legs.lotBasis === 'metric'
+                    ? t("kg / g basis: 1.0 lot = 1 kg = 1,000 g, min 0.001 = 1 g; broker price in")
+                      + ` ${wizardMeta.brokerPriceUnit}.`
+                    : t("oz basis: XAG 0.01 lot = 50 oz (1.0 = 5,000 oz), XAU 0.01 lot = 1 oz (1.0 = 100 oz); broker price in USD/oz.")} </p>
                 <button className={btn} disabled={busy || !activeAssets.some((a) => a.code === assetCode)}>
                   {t("Record operation & entry → Step 2")} </button>
               </div>
@@ -1518,11 +1622,11 @@ export default function AdminOperationsPage() {
               <div>
                 <span className="text-slate-400">{t("Broker hedge size")}</span>
                 <p className="text-sm font-semibold tabular-nums">
-                  {num(legs.brokerLots)} {t("lots (")}{entryOunces.toLocaleString('en-US')} {t("oz)")} </p>
+                  {num(legs.brokerLots)} {t("lots (")}{wizardHedgeUnits.toLocaleString('en-US')} {wizardMeta.hedgeUnit}{t(")")} </p>
               </div>
               <div>
                 <span className="text-slate-400">{t("Equivalent metal weight")}</span>
-                <p className="text-sm font-semibold tabular-nums">{r2(entryOunces / 32.1507466)} {t("kg")}</p>
+                <p className="text-sm font-semibold tabular-nums">{wizardEquivKg} {t("kg")} ({r2(toOunces(wizardHedgeUnits, wizardMeta.hedgeUnit))} {t("oz")})</p>
               </div>
               <div>
                 <span className="text-slate-400">{t("What gets recorded")}</span>
@@ -1698,7 +1802,7 @@ export default function AdminOperationsPage() {
               <div className="rounded-lg bg-[#071426] p-3 text-xs text-slate-300">
                 <span className="text-[#d4b46a]">{t("Step 1 entry (locked):")}</span>{' '}
                 {isPremium ? t("local sell") : t("local buy")} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
-                {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {t("USD/oz,")} {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots (")}{r2(baseLots * ozPerLot(selected.asset_code))} {t("oz)")} </div>
+                {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {brokerPriceUnitOf(selected.asset_code, selected.trade_legs)},{' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots (")}{r2(baseLots * unitsPerLotOf(selected.asset_code, selected.trade_legs)).toLocaleString('en-US')} {hedgeUnitOf(selected.asset_code, selected.trade_legs)}{t(")")} </div>
             )}
 
             {editable && !isBank && !isJewelry && ['active', 'closing'].includes(selected.status) && entrySaved && (
@@ -1738,8 +1842,8 @@ export default function AdminOperationsPage() {
                         <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                       </div>
                       <div>
-                        <label className={label}>{t("Closed broker lots")}</label>
-                        <input className={field} type="number" min={lotStep(selected.asset_code)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
+                        <label className={label}>{t("Closed broker lots")} {t(`(min ${activeMeta.step} = ${r2(activeMeta.step * activeMeta.unitsPerLot)} ${activeMeta.hedgeUnit})`)}</label>
+                        <input className={field} type="number" min={activeMeta.step} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                       </div>
                     </>
                   ) : (
@@ -1753,7 +1857,7 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0" step="any" placeholder={t("Enter at closing")} value={tranche.localClosingPriceUsdPerKg} onChange={(e) => setTranche({ ...tranche, localClosingPriceUsdPerKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>{isPremium ? t("Broker sell / closing price") : t("Broker buy / closing price")} {t("(USD/oz)")}</label>
+                    <label className={label}>{isPremium ? t("Broker sell / closing price") : t("Broker buy / closing price")} ({brokerPriceUnitOf(selected.asset_code, selected.trade_legs)})</label>
                     <input className={field} type="number" min="0" step="any" placeholder={t("Enter at closing")} value={tranche.brokerClosePriceUsdPerOz} onChange={(e) => setTranche({ ...tranche, brokerClosePriceUsdPerOz: e.target.value })} required />
                   </div>
                   <div>
@@ -1811,7 +1915,7 @@ export default function AdminOperationsPage() {
                   <table className="w-full min-w-[820px] text-left text-sm">
                     <thead className="text-slate-400">
                       <tr>
-                        {trancheColumns(isBank, selected.asset_code, t).map((c) => <th key={c} className="p-2">{c}</th>)}
+                        {trancheColumns(isBank, selected.asset_code, basisOf(selected.trade_legs || selected.bank_hedging_details), t).map((c) => <th key={c} className="p-2">{c}</th>)}
                         <th className="p-2">{t("PDF")}</th>
                       </tr>
                     </thead>
@@ -1820,7 +1924,7 @@ export default function AdminOperationsPage() {
                         const netIndex = isBank ? 6 : 7
                         return (
                           <tr key={p.id} className="border-t border-slate-700">
-                            {trancheRow(p, isBank, t).map((cell, i) => (
+                            {trancheRow(p, isBank, selected.asset_code, t).map((cell, i) => (
                               <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === netIndex + 1 ? 'text-slate-400' : 'tabular-nums'}`}>
                                 {cell}
                               </td>
@@ -1990,11 +2094,23 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0" step="any" value={legs.localEntryPriceUsdPerKg} onChange={(e) => setLegs({ ...legs, localEntryPriceUsdPerKg: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
-                    <label className={label}>{t("Broker lot size")}</label>
-                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} disabled={entryLocked} required />
+                    <label className={label}>{t("Broker lot size")} {t(`(min ${formMeta.step} = ${r2(formMeta.step * formMeta.unitsPerLot)} ${formMeta.hedgeUnit})`)}</label>
+                    <input className={field} type="number" min={formMeta.step} step="any" value={legs.brokerLots} onChange={(e) => setLegs({ ...legs, brokerLots: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div>
-                    <label className={label}>{isPremium ? t("Broker buy entry price (USD/oz)") : t("Broker sell entry price (USD/oz)")}</label>
+                    <label className={label}>{t("Broker lot unit")}</label>
+                    <select
+                      className={field}
+                      value={legs.lotBasis}
+                      disabled={entryLocked}
+                      onChange={(e) => setLegs((prev) => ({ ...prev, lotBasis: e.target.value as LotBasis }))}
+                    >
+                      <option value="oz">{t("Ounces (oz) — broker lots")}</option>
+                      <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={label}>{isPremium ? t("Broker buy entry price") : t("Broker sell entry price")} ({formMeta.brokerPriceUnit})</label>
                     <input className={field} type="number" min="0" step="any" value={legs.brokerEntryPriceUsdPerOz} onChange={(e) => setLegs({ ...legs, brokerEntryPriceUsdPerOz: e.target.value })} disabled={entryLocked} required />
                   </div>
                   <div className="flex items-end lg:col-span-4">
@@ -2004,11 +2120,11 @@ export default function AdminOperationsPage() {
                 <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-3">
                   <div>
                     <span className="text-slate-400">{t("Broker hedge size")}</span>
-                    <p className="text-sm font-semibold tabular-nums">{num(legs.brokerLots)} {t("lots (")}{entryOunces.toLocaleString('en-US')} {t("oz)")}</p>
+                    <p className="text-sm font-semibold tabular-nums">{num(legs.brokerLots)} {t("lots (")}{entryHedgeUnits.toLocaleString('en-US')} {formMeta.hedgeUnit}{t(")")}</p>
                   </div>
                   <div>
                     <span className="text-slate-400">{t("Equivalent weight")}</span>
-                    <p className="text-sm font-semibold tabular-nums">{r2(entryOunces / 32.1507466)} {t("kg")}</p>
+                    <p className="text-sm font-semibold tabular-nums">{entryEquivKg} {t("kg")} ({r2(toOunces(entryHedgeUnits, formMeta.hedgeUnit))} {t("oz")})</p>
                   </div>
                   <div>
                     <span className="text-slate-400">{t("Entry status")}</span>
@@ -2039,8 +2155,20 @@ export default function AdminOperationsPage() {
                     <input className={field} placeholder={t("e.g. Bank B (swap)")} value={bank.swapBroker} onChange={(e) => setBank({ ...bank, swapBroker: e.target.value })} />
                   </div>
                   <div>
-                    <label className={label}>{t("Broker lots")}</label>
-                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
+                    <label className={label}>{t("Broker lot unit")}</label>
+                    <select
+                      className={field}
+                      value={bank.lotBasis}
+                      disabled={partials.length > 0}
+                      onChange={(e) => setBank((prev) => ({ ...prev, lotBasis: e.target.value as LotBasis }))}
+                    >
+                      <option value="oz">{t("Ounces (oz) — broker lots")}</option>
+                      <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={label}>{t("Broker lots")} {t(`(min ${bankMeta.step} = ${r2(bankMeta.step * bankMeta.unitsPerLot)} ${bankMeta.hedgeUnit})`)}</label>
+                    <input className={field} type="number" min={bankMeta.step} step="any" value={bank.brokerLots} onChange={(e) => setBank({ ...bank, brokerLots: e.target.value })} />
                   </div>
                   <div>
                     <label className={label}>{t("Buy / sell profit (USD, signed)")}</label>
@@ -2069,7 +2197,7 @@ export default function AdminOperationsPage() {
                 <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                   <div>
                     <span className="text-slate-400">{t("Hedge size")}</span>
-                    <p className="text-sm font-semibold tabular-nums">{bankPreview.ounces} {t("oz")}</p>
+                    <p className="text-sm font-semibold tabular-nums">{bankPreview.hedgeUnits.toLocaleString('en-US')} {bankPreview.hedgeUnit} ({bankPreview.ounces} {t("oz")})</p>
                   </div>
                   <div>
                     <span className="text-slate-400">{t("Buy/sell + global swap")}</span>
@@ -2090,7 +2218,7 @@ export default function AdminOperationsPage() {
                     {t("Saved: free-swap broker")} <span className="text-white">{String(selected.bank_hedging_details.freeSwapBroker || '-')}</span>{t(", swap broker")} <span className="text-white">{String(selected.bank_hedging_details.swapBroker || '-')}</span>{t(", buy/sell")} {usd(Number(selected.bank_hedging_details.buySellProfitUsd ?? 0))} {t("+ swap")} {usd(Number(selected.bank_hedging_details.swapUsd ?? 0))} {t("- commissions")} {usd(Number(selected.bank_hedging_details.totalCommissionsUsd ?? 0))} =
                     <span className="text-[#d4b46a]"> {usd(Number(selected.bank_hedging_details.netProfitUsd))} {t("USD net profit")}</span>
                     {' '}{t("(capital used")} {usd(Number(selected.bank_hedging_details.capitalUsedUsd ?? 0))} {t("USD,")}{' '}
-                    {Number(selected.bank_hedging_details.hedgeOunces ?? 0)} {t("oz)")} </p>
+                    {(selected.bank_hedging_details.hedgeUnits != null ? Number(selected.bank_hedging_details.hedgeUnits) : Number(selected.bank_hedging_details.hedgeOunces ?? 0)).toLocaleString('en-US')} {hedgeUnitOf(activeAssetCode, selected.bank_hedging_details)}{t(")")} </p>
                 )}
               </div>
             )}
@@ -2116,7 +2244,7 @@ export default function AdminOperationsPage() {
                   <div className="mt-3 rounded-lg bg-[#071426] p-3 text-xs text-slate-300">
                     <span className="text-[#d4b46a]">{t("Saved entry:")}</span>{' '}
                     {isPremium ? t("local sell") : t("local buy")} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
-                    {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {t("USD/oz,")} {' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots")} </div>
+                    {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {brokerPriceUnitOf(selected.asset_code, selected.trade_legs)},{' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots (")}{r2(baseLots * unitsPerLotOf(selected.asset_code, selected.trade_legs)).toLocaleString('en-US')} {hedgeUnitOf(selected.asset_code, selected.trade_legs)}{t(")")} </div>
                 )}
                 {!isBank && !entrySaved && (
                   <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
@@ -2125,8 +2253,8 @@ export default function AdminOperationsPage() {
                 {isBank ? (
                   <form onSubmit={(e) => recordPartial(e, false)} className="mt-3 grid gap-3 sm:grid-cols-3">
                     <div>
-                      <label className={label}>{t("Closed broker lots")}</label>
-                      <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
+                      <label className={label}>{t("Closed broker lots")} {t(`(min ${activeMeta.step} = ${r2(activeMeta.step * activeMeta.unitsPerLot)} ${activeMeta.hedgeUnit})`)}</label>
+                      <input className={field} type="number" min={activeMeta.step} step="any" value={bankTranche.closedBrokerLots} onChange={(e) => setBankTranche({ ...bankTranche, closedBrokerLots: e.target.value })} />
                     </div>
                     <div>
                       <label className={label}>{t("Capital used this tranche (USD)")}</label>
@@ -2163,15 +2291,15 @@ export default function AdminOperationsPage() {
                     <input className={field} type="number" min="0.000001" step="any" value={tranche.closedQuantityKg} onChange={(e) => setTranche({ ...tranche, closedQuantityKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>{t("Closed broker lots")}</label>
-                    <input className={field} type="number" min={lotStep(selected?.asset_code || assetCode)} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
+                    <label className={label}>{t("Closed broker lots")} {t(`(min ${activeMeta.step} = ${r2(activeMeta.step * activeMeta.unitsPerLot)} ${activeMeta.hedgeUnit})`)}</label>
+                    <input className={field} type="number" min={activeMeta.step} step="any" value={tranche.closedBrokerLots} onChange={(e) => setTranche({ ...tranche, closedBrokerLots: e.target.value })} />
                   </div>
                   <div>
                     <label className={label}>{isPremium ? t("Local buy / closing price") : t("Local sell / closing price")} ({priceUnit(selected.asset_code)})</label>
                     <input className={field} type="number" min="0" step="any" placeholder={t("Enter at closing")} value={tranche.localClosingPriceUsdPerKg} onChange={(e) => setTranche({ ...tranche, localClosingPriceUsdPerKg: e.target.value })} required />
                   </div>
                   <div>
-                    <label className={label}>{isPremium ? t("Broker sell / closing price (USD/oz)") : t("Broker buy / closing price (USD/oz)")}</label>
+                    <label className={label}>{isPremium ? t("Broker sell / closing price") : t("Broker buy / closing price")} ({brokerPriceUnitOf(selected.asset_code, selected.trade_legs)})</label>
                     <input className={field} type="number" min="0" step="any" placeholder={t("Enter at closing")} value={tranche.brokerClosePriceUsdPerOz} onChange={(e) => setTranche({ ...tranche, brokerClosePriceUsdPerOz: e.target.value })} required />
                   </div>
                   <div>
@@ -2202,7 +2330,7 @@ export default function AdminOperationsPage() {
                   <div className="mt-3 grid gap-2 rounded-lg bg-[#071426] p-3 text-xs sm:grid-cols-3">
                     <div>
                       <span className="text-slate-400">{t("Hedge size")}</span>
-                      <p className="text-sm font-semibold tabular-nums">{bankTranchePreview.ounces} {t("oz")}</p>
+                      <p className="text-sm font-semibold tabular-nums">{bankTranchePreview.hedgeUnits.toLocaleString('en-US')} {bankTranchePreview.hedgeUnit} ({bankTranchePreview.ounces} {t("oz")})</p>
                     </div>
                     <div>
                       <span className="text-slate-400">{t("Buy/sell + global swap - commissions")}</span>
