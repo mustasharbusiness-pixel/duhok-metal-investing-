@@ -128,16 +128,16 @@ type LotBasis = 'oz' | 'metric'
 // hedge P/L = broker price difference x (lots x unitsPerLot), with broker price
 // quoted in brokerPriceUnit (USD per hedgeUnit).
 //   oz:     XAG 1.0 lot = 5,000 oz (step 0.01 = 50 oz), XAU 1.0 lot = 100 oz (step 0.001 = 0.1 oz), USD/oz
-//   metric: 1.0 lot = 1 kg = 1,000 g (step 0.001 = 1 g); XAG USD/kg (1 kg/lot), XAU USD/g (1,000 g/lot)
+//   metric: 1.0 lot = 1 kg (1,000 g) for BOTH XAG and XAU (step 0.001 = 1 g), broker price USD/kg
 const hedgeMeta = (assetCode: string, basis: LotBasis = 'oz') =>
   basis === 'metric'
     ? {
         basis: 'metric' as LotBasis,
         step: 0.001,
-        unitsPerLot: assetCode === 'XAU' ? 1000 : 1,
-        hedgeUnit: assetCode === 'XAU' ? 'g' : 'kg',
-        brokerPriceUnit: assetCode === 'XAU' ? 'USD/g' : 'USD/kg',
-        gramsPerUnit: assetCode === 'XAU' ? 1 : 1000,
+        unitsPerLot: 1,
+        hedgeUnit: 'kg',
+        brokerPriceUnit: 'USD/kg',
+        gramsPerUnit: 1000,
       }
     : {
         basis: 'oz' as LotBasis,
@@ -1353,7 +1353,7 @@ export default function AdminOperationsPage() {
       const hedgeUnits = Number(tl.hedgeUnits ?? r2(Number(tl.brokerLots ?? 0) * unitsPerLot))
       const rows: (string | number)[][] = [
         [te("Strategy"), isPremiumOp ? te("Premium (sell local / buy hedge)") : te("Discount (buy local / sell hedge)")],
-        [te("Broker lot basis"), basisOf(tl) === 'metric' ? te("kg / g (1.0 lot = 1 kg = 1,000 g)") : te("oz (broker lots)")],
+        [te("Broker lot basis"), basisOf(tl) === 'metric' ? te("kg (1.0 lot = 1 kg)") : te("oz (broker lots)")],
         [te("Physical quantity"), `${Number(tl.physicalQuantityKg ?? 0).toLocaleString('en-US')} ${u}`],
         [isPremiumOp ? te("Local selling / entry price") : te("Local buying / entry price"), `${usd(Number(tl.localEntryPriceUsdPerKg ?? 0))} ${priceUnit(o.asset_code)}`],
         [te("Broker lots / hedge"), `${Number(tl.brokerLots ?? 0)} lots / ${hedgeUnits.toLocaleString('en-US')} ${hedgeUnit} (${unitsPerLot} ${hedgeUnit}/lot)`],
@@ -1582,7 +1582,7 @@ export default function AdminOperationsPage() {
                   }}
                 >
                   <option value="oz">{t("Ounces (oz) — broker lots")}</option>
-                  <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                  <option value="metric">{t("Kilograms (kg) ? 1.0 lot = 1 kg")}</option>
                 </select>
               </div>
               <div>
@@ -1610,8 +1610,7 @@ export default function AdminOperationsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
                 <p className="text-xs text-slate-400">
                   {legs.lotBasis === 'metric'
-                    ? t("kg / g basis: 1.0 lot = 1 kg = 1,000 g, min 0.001 = 1 g; broker price in")
-                      + ` ${wizardMeta.brokerPriceUnit}.`
+                    ? t("kg basis: 1.0 lot = 1 kg (1,000 g) for both gold and silver, min 0.001 lot = 0.001 kg = 1 g; broker price in USD/kg.")
                     : t("oz basis: XAG 0.01 lot = 50 oz (1.0 = 5,000 oz), XAU 0.01 lot = 1 oz (1.0 = 100 oz); broker price in USD/oz.")} </p>
                 <button className={btn} disabled={busy || !activeAssets.some((a) => a.code === assetCode)}>
                   {t("Record operation & entry → Step 2")} </button>
@@ -2106,7 +2105,7 @@ export default function AdminOperationsPage() {
                       onChange={(e) => setLegs((prev) => ({ ...prev, lotBasis: e.target.value as LotBasis }))}
                     >
                       <option value="oz">{t("Ounces (oz) — broker lots")}</option>
-                      <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                      <option value="metric">{t("Kilograms (kg) ? 1.0 lot = 1 kg")}</option>
                     </select>
                   </div>
                   <div>
@@ -2163,7 +2162,7 @@ export default function AdminOperationsPage() {
                       onChange={(e) => setBank((prev) => ({ ...prev, lotBasis: e.target.value as LotBasis }))}
                     >
                       <option value="oz">{t("Ounces (oz) — broker lots")}</option>
-                      <option value="metric">{t("Kilograms / grams (kg / g)")}</option>
+                      <option value="metric">{t("Kilograms (kg) ? 1.0 lot = 1 kg")}</option>
                     </select>
                   </div>
                   <div>

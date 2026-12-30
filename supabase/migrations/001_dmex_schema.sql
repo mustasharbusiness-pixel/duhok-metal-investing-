@@ -366,13 +366,13 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- Broker lot basis: 'oz' (legacy broker lots) or 'metric' (kg / g extra unit).
+-- Broker lot basis: 'oz' (legacy broker lots) or 'metric' (kg extra unit).
 -- The P&L formula is identical in both: broker price difference x (lots x
 -- units_per_lot), where the broker price is quoted per that same unit.
 --   oz:     XAG 1.0 lot = 5,000 oz (step 0.01 = 50 oz), price USD/oz
 --           XAU 1.0 lot =   100 oz (step 0.001 = 0.1 oz), price USD/oz
---   metric: XAG 1.0 lot =     1 kg (step 0.001 = 1 g), price USD/kg
---           XAU 1.0 lot =  1,000 g (step 0.001 = 1 g), price USD/g
+--   metric: XAG 1.0 lot = 1 kg (step 0.001 = 0.001 kg = 1 g), price USD/kg
+--           XAU 1.0 lot = 1 kg (step 0.001 = 0.001 kg = 1 g), price USD/kg
 -- ---------------------------------------------------------------------------
 create or replace function public.hedge_lot_step(p_asset_code text, p_lot_basis text default 'oz')
 returns numeric
@@ -392,7 +392,7 @@ immutable
 as $$
   select case
     when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric'
-      then case p_asset_code when 'XAG' then 1::numeric when 'XAU' then 1000::numeric else null::numeric end
+      then case p_asset_code when 'XAG' then 1::numeric when 'XAU' then 1::numeric else null::numeric end
     else public.oz_per_lot(p_asset_code)
   end;
 $$;
@@ -404,7 +404,7 @@ immutable
 as $$
   select case
     when coalesce(nullif(btrim(p_lot_basis), ''), 'oz') = 'metric'
-      then case p_asset_code when 'XAG' then 'USD/kg' when 'XAU' then 'USD/g' else null::text end
+      then case p_asset_code when 'XAG' then 'USD/kg' when 'XAU' then 'USD/kg' else null::text end
     else 'USD/oz'::text
   end;
 $$;

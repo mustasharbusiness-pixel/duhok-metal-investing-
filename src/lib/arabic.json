@@ -737,5 +737,8 @@
   "Withdrawal Requests Report": "تقرير طلبات السحب",
   "Works for both phone and email accounts. No email or SMS required.": "يعمل لحسابات الهاتف والبريد الإلكتروني. لا حاجة إلى بريد إلكتروني أو رسالة نصية.",
   "Your capital": "رأس مالك",
-  "Your session has expired. Please sign in again.": "انتهت جلستك. يرجى تسجيل الدخول مرة أخرى."
+  "Your session has expired. Please sign in again.": "انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.",
+  "Kilograms (kg) — 1.0 lot = 1 kg": "كيلوغرامات (kg) — اللوت 1.0 = 1 كجم",
+  "kg (1.0 lot = 1 kg)": "كجم (اللوت 1.0 = 1 كجم)",
+  "kg basis: 1.0 lot = 1 kg (1,000 g) for both gold and silver, min 0.001 lot = 0.001 kg = 1 g; broker price in USD/kg.": "أساس الكيلوغرام: اللوت 1.0 = 1 كجم (1,000 غرام) للذهب والفضة معًا، الحد الأدنى 0.001 لوت = 0.001 كجم = 1 غرام؛ سعر الوسيط بالدولار/كجم."
 }
