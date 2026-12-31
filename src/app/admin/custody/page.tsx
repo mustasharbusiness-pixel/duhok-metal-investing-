@@ -3,11 +3,15 @@
 import { te, useLanguage } from '@/lib/i18n'
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { ASSETS, day, show, usd, type LedgerEntry } from '@/lib/dmex'
 import { downloadPdf } from '@/lib/pdf'
-import { useRoleGuard } from '@/lib/useRoleGuard'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Input, Select } from '@/components/ui/Input'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
+import { SectionLoading, EmptyState } from '@/components/ui/LoadingState'
 
 type FundEntry = {
   id: string
@@ -26,14 +30,10 @@ const movements = [
   'settlement_in', 'settlement_out', 'reconciliation_entry',
 ] as const
 const decreases = new Set(['custody_release', 'settlement_out'])
-const panel = 'rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-5'
-const field = 'w-full rounded-lg border border-slate-600 bg-[#071426] p-2.5 text-sm text-white'
-const btn = 'rounded-lg bg-[#d4b46a] px-4 py-2.5 text-sm font-semibold text-[#071426] disabled:opacity-50'
 
 export default function AdminCustodyPage() {
   const { t } = useLanguage()
-  const router = useRouter()
-  const { session, loading: authLoading } = useRoleGuard('admin')
+  const { session } = useAdminSession()
   const [fund, setFund] = useState<FundEntry[]>([])
   const [investorLedger, setInvestorLedger] = useState<LedgerEntry[]>([])
   const [assetCode, setAssetCode] = useState('XAU')
@@ -69,8 +69,8 @@ export default function AdminCustodyPage() {
   }, [session, t])
 
   useEffect(() => {
-    if (!authLoading && session) void Promise.resolve().then(() => load())
-  }, [authLoading, session, load])
+    if (session) void Promise.resolve().then(() => load())
+  }, [session, load])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -165,103 +165,114 @@ export default function AdminCustodyPage() {
         : 0)
     ).toFixed(8))
 
-  if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading custody...")}</main>
-  }
-
   return (
-    <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
-      <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        {t("<- Back to Dashboard")} </button>
+    <div className="p-6 md:p-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Fund custodian ledger")}</h1>
+          <h1 className="text-3xl font-bold text-brand-gold">{t("Fund custodian ledger")}</h1>
           <p className="mt-2 text-slate-400">{t("Vault and bank reality, reconciled against investor ownership.")}</p>
         </div>
-        <button onClick={exportPdf} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
-          {t("Export PDF")} </button>
+        <Button variant="secondary" onClick={exportPdf}>
+          {t("Export PDF")}
+        </Button>
       </div>
-      {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
-      {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
-
-      <section className={`${panel} mt-6`}>
-        <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Reconciliation matrix")}</h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-sm">
-            <thead className="text-slate-400">
-              <tr><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Fund custody")}</th><th className="p-2">{t("Investor ownership")}</th><th className="p-2">{t("Difference")}</th></tr>
-            </thead>
-            <tbody>
-              {ASSETS.map((a) => {
-                const c = custody(a.code)
-                const o = ownership(a.code)
-                const diff = Number((c - o).toFixed(8))
-                return (
-                  <tr key={a.code} className="border-t border-slate-700">
-                    <td className="p-2">{a.name} ({a.code})</td>
-                    <td className="p-2 tabular-nums">{show(c, a.code)} {a.unit}</td>
-                    <td className="p-2 tabular-nums">{show(o, a.code)} {a.unit}</td>
-                    <td className={`p-2 tabular-nums ${Math.abs(diff) < 1e-6 ? 'text-emerald-400' : 'text-amber-300'}`}>
-                      {show(diff, a.code)} {a.unit}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner>{error}</ErrorBanner>
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          {t("Differences are flagged for manual investigation. Approving deposits or withdrawals never auto-mutates custody.")} </p>
-      </section>
+      )}
+      {message && (
+        <div className="mt-5">
+          <SuccessBanner>{message}</SuccessBanner>
+        </div>
+      )}
 
-      <section className={`${panel} mt-6`}>
-        <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Record manual custody movement")}</h2>
-        <form onSubmit={submit} className="mt-4 grid gap-3 md:grid-cols-3">
-          <select className={field} value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
-            {ASSETS.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}
-          </select>
-          <select className={field} value={movementType} onChange={(e) => setMovementType(e.target.value)}>
-            {movements.map((m) => <option key={m} value={m}>{m.replaceAll('_', ' ')}</option>)}
-          </select>
-          <input className={field} type="number" step="any" min="0.000001" placeholder={t("Amount")} value={amount} onChange={(e) => setAmount(e.target.value)} required />
-          <input className={field} placeholder={t("Description")} value={description} onChange={(e) => setDescription(e.target.value)} />
-          <input className={field} placeholder={t("Reference")} value={reference} onChange={(e) => setReference(e.target.value)} />
-          <button className={btn} disabled={busy}>{t("Record movement (")}{decreases.has(movementType) ? 'decrease' : 'increase'})</button>
-        </form>
-      </section>
+      {loading ? (
+        <SectionLoading label={t('Loading custody...')} />
+      ) : (
+        <>
+          <Card className="mt-6">
+            <h2 className="text-lg font-semibold text-brand-gold">{t("Reconciliation matrix")}</h2>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left text-sm">
+                <thead className="text-slate-400">
+                  <tr><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Fund custody")}</th><th className="p-2">{t("Investor ownership")}</th><th className="p-2">{t("Difference")}</th></tr>
+                </thead>
+                <tbody>
+                  {ASSETS.map((a) => {
+                    const c = custody(a.code)
+                    const o = ownership(a.code)
+                    const diff = Number((c - o).toFixed(8))
+                    return (
+                      <tr key={a.code} className="border-t border-slate-700">
+                        <td className="p-2">{a.name} ({a.code})</td>
+                        <td className="p-2 tabular-nums">{show(c, a.code)} {a.unit}</td>
+                        <td className="p-2 tabular-nums">{show(o, a.code)} {a.unit}</td>
+                        <td className={`p-2 tabular-nums ${Math.abs(diff) < 1e-6 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                          {show(diff, a.code)} {a.unit}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              {t("Differences are flagged for manual investigation. Approving deposits or withdrawals never auto-mutates custody.")} </p>
+          </Card>
 
-      <section className={`${panel} mt-6`}>
-        <h2 className="text-lg font-semibold text-[#d4b46a]">{t("Recent custody movements")}</h2>
-        {fund.length === 0 ? (
-          <p className="mt-4 text-slate-400">{t("No custody movements yet.")}</p>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[800px] text-left text-sm">
-              <thead className="text-slate-400">
-                <tr><th className="p-2">{t("Date")}</th><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Movement")}</th><th className="p-2">{t("Amount")}</th><th className="p-2">{t("Description")}</th><th className="p-2">{t("Reference")}</th><th className="p-2">{t("PDF")}</th></tr>
-              </thead>
-              <tbody>
-                {fund.slice(0, 100).map((f) => (
-                  <tr key={f.id} className="border-t border-slate-700">
-                    <td className="p-2 text-slate-300">{day(f.created_at)}</td>
-                    <td className="p-2">{f.asset_code}</td>
-                    <td className="p-2">{f.movement_type.replaceAll('_', ' ')}</td>
-                    <td className={`p-2 tabular-nums ${f.direction === 'increase' ? 'text-green-400' : 'text-red-400'}`}>
-                      {f.direction === 'increase' ? '+' : '-'}{show(Number(f.amount), f.asset_code)}
-                    </td>
-                    <td className="p-2 text-slate-400">{f.description || '-'}</td>
-                    <td className="p-2 text-slate-400">{f.reference || '-'}</td>
-                    <td className="p-2">
-                      <button onClick={() => movementPdf(f)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">{t("PDF")}</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-      <p className="mt-4 text-xs text-slate-500">{t("USD custody value reference:")} {usd(custody("USD"))} {t("USD.")}</p>
-    </main>
+          <Card className="mt-6">
+            <h2 className="text-lg font-semibold text-brand-gold">{t("Record manual custody movement")}</h2>
+            <form onSubmit={submit} className="mt-4 grid gap-3 md:grid-cols-3">
+              <Select value={assetCode} onChange={(e) => setAssetCode(e.target.value)}>
+                {ASSETS.map((a) => <option key={a.code} value={a.code}>{a.name} ({a.code})</option>)}
+              </Select>
+              <Select value={movementType} onChange={(e) => setMovementType(e.target.value)}>
+                {movements.map((m) => <option key={m} value={m}>{m.replaceAll('_', ' ')}</option>)}
+              </Select>
+              <Input type="number" step="any" min="0.000001" placeholder={t("Amount")} value={amount} onChange={(e) => setAmount(e.target.value)} required />
+              <Input placeholder={t("Description")} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <Input placeholder={t("Reference")} value={reference} onChange={(e) => setReference(e.target.value)} />
+              <Button loading={busy}>{t("Record movement (")}{decreases.has(movementType) ? 'decrease' : 'increase'})</Button>
+            </form>
+          </Card>
+
+          <Card className="mt-6">
+            <h2 className="text-lg font-semibold text-brand-gold">{t("Recent custody movements")}</h2>
+            {fund.length === 0 ? (
+              <EmptyState>{t("No custody movements yet.")}</EmptyState>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[800px] text-left text-sm">
+                  <thead className="text-slate-400">
+                    <tr><th className="p-2">{t("Date")}</th><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Movement")}</th><th className="p-2">{t("Amount")}</th><th className="p-2">{t("Description")}</th><th className="p-2">{t("Reference")}</th><th className="p-2">{t("PDF")}</th></tr>
+                  </thead>
+                  <tbody>
+                    {fund.slice(0, 100).map((f) => (
+                      <tr key={f.id} className="border-t border-slate-700">
+                        <td className="p-2 text-slate-300">{day(f.created_at)}</td>
+                        <td className="p-2">{f.asset_code}</td>
+                        <td className="p-2">{f.movement_type.replaceAll('_', ' ')}</td>
+                        <td className={`p-2 tabular-nums ${f.direction === 'increase' ? 'text-green-400' : 'text-red-400'}`}>
+                          {f.direction === 'increase' ? '+' : '-'}{show(Number(f.amount), f.asset_code)}
+                        </td>
+                        <td className="p-2 text-slate-400">{f.description || '-'}</td>
+                        <td className="p-2 text-slate-400">{f.reference || '-'}</td>
+                        <td className="p-2">
+                          <Button variant="secondary" size="sm" onClick={() => movementPdf(f)}>
+                            {t("PDF")}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+          <p className="mt-4 text-xs text-slate-500">{t("USD custody value reference:")} {usd(custody("USD"))} {t("USD.")}</p>
+        </>
+      )}
+    </div>
   )
 }

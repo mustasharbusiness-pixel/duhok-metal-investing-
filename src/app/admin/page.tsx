@@ -5,7 +5,13 @@ import { useLanguage } from '@/lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { day, show, usd } from '@/lib/dmex'
+import { day, fetchAllPages, show, usd } from '@/lib/dmex'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { Card, StatCard } from '@/components/ui/Card'
+import { Input } from '@/components/ui/Input'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
+import { SectionLoading } from '@/components/ui/LoadingState'
 
 type DashboardCounts = {
   investors: number
@@ -57,9 +63,9 @@ function resolveRate(rates: RateRow[], code: string, date: string) {
 export default function AdminDashboard() {
   const { t } = useLanguage()
   const router = useRouter()
+  const { session } = useAdminSession()
 
   const [today, setToday] = useState('')
-  const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(true)
   const [counts, setCounts] = useState(initialCounts)
   const [error, setError] = useState('')
@@ -72,46 +78,22 @@ export default function AdminDashboard() {
   const [rateMessage, setRateMessage] = useState('')
 
   const refreshData = useCallback(async () => {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      router.replace('/')
-      return
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role, is_active')
-      .eq('id', user.id)
-      .single()
-
-    if (profileError || profile?.role !== 'admin' || profile?.is_active !== true) {
-      router.replace('/')
-      return
-    }
-
-    setEmail(user.email || '')
     const currentDay = day(new Date())
     setToday(currentDay)
     setRateDate((prev) => prev || currentDay)
 
-    const allLedger: LedgerSummaryRow[] = []
-    for (let from = 0; ; from += 1000) {
-      const { data, error: ledgerError } = await supabase
-        .from('investor_asset_ledger')
-        .select('asset_code, amount, direction, balance_category')
-        .order('created_at', { ascending: false })
-        .order('id')
-        .range(from, from + 999)
-      if (ledgerError) {
-        setError(ledgerError.message)
-        break
-      }
-      allLedger.push(...((data || []) as LedgerSummaryRow[]))
-      if ((data || []).length < 1000) break
+    let allLedger: LedgerSummaryRow[] = []
+    try {
+      allLedger = await fetchAllPages<LedgerSummaryRow>((from, to) =>
+        supabase
+          .from('investor_asset_ledger')
+          .select('asset_code, amount, direction, balance_category')
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to),
+      )
+    } catch (ledgerError) {
+      setError(ledgerError instanceof Error ? ledgerError.message : String(ledgerError))
     }
 
     const [assetsResult, investorsResult, operationsResult, depositsResult, withdrawalsResult, ratesResult] =
@@ -163,11 +145,11 @@ export default function AdminDashboard() {
     })
 
     setLoading(false)
-  }, [router])
+  }, [])
 
   useEffect(() => {
-    void Promise.resolve().then(() => refreshData())
-  }, [refreshData])
+    if (session) void Promise.resolve().then(() => refreshData())
+  }, [session, refreshData])
 
   const activeAssets = useMemo(() => assets.filter((a) => a.is_active), [assets])
 
@@ -253,11 +235,6 @@ export default function AdminDashboard() {
     setSavingRates(false)
   }
 
-  async function logout() {
-    await supabase.auth.signOut()
-    router.replace('/')
-  }
-
   const cards = [
     {
       title: 'Investors',
@@ -304,268 +281,237 @@ export default function AdminDashboard() {
   ]
 
   if (loading) {
-    return (
-      <main className="min-h-screen bg-[#071426] p-10 text-white">
-        {t("Loading DMEX dashboard...")} </main>
-    )
+    return <SectionLoading label={t("Loading DMEX dashboard...")} />
   }
 
   return (
-    <main className="min-h-screen bg-[#071426] text-white">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#c5a45e]/30 px-6 py-5">
+    <div className="p-6 md:p-10">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-wider text-[#d4b46a]">{t("DMEX")}</h1>
-          <p className="text-sm text-slate-400">{t("Investment Portfolio Management")}</p>
+          <p className="mb-2 text-sm font-semibold tracking-widest text-brand-gold">
+            {t("ADMINISTRATION")} </p>
+
+          <h2 className="text-3xl font-bold">{t("Admin Dashboard")}</h2>
+
+          <p className="mt-2 text-slate-400">
+            {t("Manage investors, assets, operations and withdrawals.")} </p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-slate-300">{email}</span>
+        <Button variant="secondary" onClick={refreshData}>
+          {t("Refresh Data")}
+        </Button>
+      </div>
 
-          <button
-            onClick={logout}
-            className="rounded-lg border border-slate-600 px-4 py-2 text-sm transition hover:border-[#d4b46a]"
-          >
-            {t("Sign Out")} </button>
+      {error && (
+        <div className="mt-6">
+          <ErrorBanner>{t("Unable to load some dashboard data:")} {error}</ErrorBanner>
         </div>
-      </header>
+      )}
 
-      <section className="mx-auto max-w-7xl p-6 md:p-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      {rateMessage && (
+        <div className="mt-6">
+          <SuccessBanner>{rateMessage}</SuccessBanner>
+        </div>
+      )}
+
+      <Card className="mt-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="mb-2 text-sm font-semibold tracking-widest text-[#d4b46a]">
-              {t("ADMINISTRATION")} </p>
-
-            <h2 className="text-3xl font-bold">{t("Admin Dashboard")}</h2>
-
-            <p className="mt-2 text-slate-400">
-              {t("Manage investors, assets, operations and withdrawals.")} </p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">
+              {t("Total asset value · USD")} </p>
+            <p className="mt-2 text-4xl font-bold tabular-nums text-brand-gold">
+              ${usd(totalUsdValue)}
+            </p>
+            <p className="mt-2 text-xs text-slate-400">
+              {t("Investor holdings valued at the USD price rates for")} {rateDate} {t("(capital + profit across all asset types).")} </p>
           </div>
 
-          <button
-            onClick={refreshData}
-            className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a] hover:bg-[#10243b]"
-          >
-            {t("Refresh Data")} </button>
-        </div>
-
-        {error && (
-          <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            {t("Unable to load some dashboard data:")} {error}
-          </div>
-        )}
-
-        {rateMessage && (
-          <div className="mt-6 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">
-            {rateMessage}
-          </div>
-        )}
-
-        <section className="mt-6 rounded-xl border border-[#c5a45e]/30 bg-[#10243b] p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-end gap-2">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#d4b46a]">
-                {t("Total asset value · USD")} </p>
-              <p className="mt-2 text-4xl font-bold tabular-nums text-[#d4b46a]">
-                ${usd(totalUsdValue)}
-              </p>
-              <p className="mt-2 text-xs text-slate-400">
-                {t("Investor holdings valued at the USD price rates for")} {rateDate} {t("(capital + profit across all asset types).")} </p>
-            </div>
-
-            <div className="flex flex-wrap items-end gap-2">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">{t("Price rate date")}</label>
-                <input
-                  type="date"
-                  value={rateDate}
-                  onChange={(e) => {
-                    setRateDate(e.target.value)
-                    setRateEdits({})
-                    setRateMessage('')
-                  }}
-                  className="rounded-lg border border-slate-600 bg-[#071426] px-3 py-2 text-sm text-white"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setRateDate(today)
+              <label className="mb-1 block text-xs text-slate-400">{t("Price rate date")}</label>
+              <Input
+                type="date"
+                value={rateDate}
+                onChange={(e) => {
+                  setRateDate(e.target.value)
                   setRateEdits({})
                   setRateMessage('')
                 }}
-                className="rounded-lg border border-[#c5a45e]/40 px-3 py-2 text-xs text-[#d4b46a] hover:bg-[#17314d]"
-              >
-                {t("Today")} </button>
+              />
             </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setRateDate(today)
+                setRateEdits({})
+                setRateMessage('')
+              }}
+            >
+              {t("Today")}
+            </Button>
           </div>
+        </div>
 
-          {savedDates.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">{t("Saved rate days:")}</span>
-              {savedDates.slice(0, 12).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => {
-                    setRateDate(d)
-                    setRateEdits({})
-                    setRateMessage('')
-                  }}
-                  className={`rounded-full border px-2.5 py-1 tabular-nums ${
-                    d === rateDate
-                      ? 'border-[#d4b46a] bg-[#17314d] text-[#d4b46a]'
-                      : 'border-slate-700 text-slate-300 hover:border-[#c5a45e]/50'
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
-          )}
+        {savedDates.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">{t("Saved rate days:")}</span>
+            {savedDates.slice(0, 12).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setRateDate(d)
+                  setRateEdits({})
+                  setRateMessage('')
+                }}
+                className={`rounded-full border px-2.5 py-1 tabular-nums transition ${
+                  d === rateDate
+                    ? 'border-brand-gold bg-brand-surface-hover text-brand-gold'
+                    : 'border-slate-700 text-slate-300 hover:border-brand-gold-dark/50'
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        )}
 
-          <div className="mt-5 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-400">
-                <tr>
-                  <th className="p-2">{t("Asset")}</th>
-                  <th className="p-2 text-right">{t("Total quantity")}</th>
-                  <th className="p-2 text-right">{t("Capital")}</th>
-                  <th className="p-2 text-right">{t("Profit")}</th>
-                  <th className="p-2 text-right">{t("USD rate / unit")}</th>
-                  <th className="p-2 text-right">{t("Value (USD)")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {valuationRows.map((row) => (
-                  <tr key={row.code} className="border-b border-slate-800/80">
-                    <td className="p-2">
-                      <span className="font-semibold text-[#d4b46a]">{row.code}</span>
-                      <span className="ml-2 text-slate-400">{row.name}</span>
-                    </td>
-                    <td className="p-2 text-right tabular-nums">
-                      {show(row.quantity, row.code)} {row.unit}
-                    </td>
-                    <td className="p-2 text-right tabular-nums text-slate-300">
-                      {show(row.capital, row.code)}
-                    </td>
-                    <td className="p-2 text-right tabular-nums text-slate-300">
-                      {show(row.profit, row.code)}
-                    </td>
-                    <td className="p-2 text-right tabular-nums text-slate-300">
-                      ${usd(row.rate)} / {row.unit}
-                      {!row.exactRate && row.rateFrom && (
-                        <span className="ml-1 text-[10px] text-amber-300" title={t(`Carried from ${row.rateFrom}`)}>
-                          ({row.rateFrom})
-                        </span>
-                      )}
-                      {!row.exactRate && !row.rateFrom && row.code !== "USD" && (
-                        <span className="ml-1 text-[10px] text-amber-300">{t("no rate")}</span>
-                      )}
-                    </td>
-                    <td className="p-2 text-right font-semibold tabular-nums text-emerald-400">
-                      ${usd(row.valueUsd)}
-                    </td>
-                  </tr>
-                ))}
-                {!valuationRows.length && (
-                  <tr>
-                    <td colSpan={6} className="p-3 text-slate-400">
-                      {t("No assets or investor holdings recorded yet.")} </td>
-                  </tr>
-                )}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-[#c5a45e]/30 font-semibold">
-                  <td className="p-2" colSpan={5}>
-                    {t("Total all assets (USD)")} </td>
-                  <td className="p-2 text-right tabular-nums text-[#d4b46a]">
-                    ${usd(totalUsdValue)}
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-400">
+              <tr>
+                <th className="p-2">{t("Asset")}</th>
+                <th className="p-2 text-right">{t("Total quantity")}</th>
+                <th className="p-2 text-right">{t("Capital")}</th>
+                <th className="p-2 text-right">{t("Profit")}</th>
+                <th className="p-2 text-right">{t("USD rate / unit")}</th>
+                <th className="p-2 text-right">{t("Value (USD)")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {valuationRows.map((row) => (
+                <tr key={row.code} className="border-b border-slate-800/80">
+                  <td className="p-2">
+                    <span className="font-semibold text-brand-gold">{row.code}</span>
+                    <span className="ml-2 text-slate-400">{row.name}</span>
+                  </td>
+                  <td className="p-2 text-right tabular-nums">
+                    {show(row.quantity, row.code)} {row.unit}
+                  </td>
+                  <td className="p-2 text-right tabular-nums text-slate-300">
+                    {show(row.capital, row.code)}
+                  </td>
+                  <td className="p-2 text-right tabular-nums text-slate-300">
+                    {show(row.profit, row.code)}
+                  </td>
+                  <td className="p-2 text-right tabular-nums text-slate-300">
+                    ${usd(row.rate)} / {row.unit}
+                    {!row.exactRate && row.rateFrom && (
+                      <span className="ml-1 text-[10px] text-amber-300" title={t(`Carried from ${row.rateFrom}`)}>
+                        ({row.rateFrom})
+                      </span>
+                    )}
+                    {!row.exactRate && !row.rateFrom && row.code !== "USD" && (
+                      <span className="ml-1 text-[10px] text-amber-300">{t("no rate")}</span>
+                    )}
+                  </td>
+                  <td className="p-2 text-right font-semibold tabular-nums text-emerald-400">
+                    ${usd(row.valueUsd)}
                   </td>
                 </tr>
-              </tfoot>
-            </table>
-          </div>
-
-          <div className="mt-6 border-t border-slate-700 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-[#d4b46a]">
-                  {t("Daily USD price rates for")} {rateDate}
-                </h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  {t("Enter price per unit (XAG: USD/kg, XAU: USD/g, USD: 1, IQD: USD per IQD). Clear a field to remove that day's rate.")} </p>
-              </div>
-              <button
-                type="button"
-                onClick={saveRates}
-                disabled={savingRates || !activeAssets.length}
-                className="rounded-lg border border-[#c5a45e]/50 px-4 py-2 text-xs font-semibold text-[#d4b46a] hover:bg-[#17314d] disabled:opacity-50"
-              >
-                {savingRates ? 'Saving...' : t("Save rates for this day")}
-              </button>
-            </div>
-
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {activeAssets.map((asset) => (
-                <div key={asset.code}>
-                  <label className="mb-1 block text-xs text-slate-400">
-                    {asset.code} {t("· USD per")} {asset.short_unit}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="0"
-                    value={rateDrafts[asset.code] ?? ''}
-                    onChange={(e) =>
-                      setRateEdits((prev) => ({ ...prev, [asset.code]: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-slate-600 bg-[#071426] px-3 py-2 text-sm tabular-nums text-white"
-                  />
-                </div>
               ))}
+              {!valuationRows.length && (
+                <tr>
+                  <td colSpan={6} className="p-3 text-slate-400">
+                    {t("No assets or investor holdings recorded yet.")} </td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-brand-gold-dark/30 font-semibold">
+                <td className="p-2" colSpan={5}>
+                  {t("Total all assets (USD)")} </td>
+                <td className="p-2 text-right tabular-nums text-brand-gold">
+                  ${usd(totalUsdValue)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div className="mt-6 border-t border-slate-700 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-brand-gold">
+                {t("Daily USD price rates for")} {rateDate}
+              </h3>
+              <p className="mt-1 text-xs text-slate-400">
+                {t("Enter price per unit (XAG: USD/kg, XAU: USD/g, USD: 1, IQD: USD per IQD). Clear a field to remove that day's rate.")} </p>
             </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={saveRates}
+              loading={savingRates}
+              disabled={!activeAssets.length}
+            >
+              {t("Save rates for this day")}
+            </Button>
           </div>
-        </section>
 
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {cards.map((card) => (
-            <button
-              key={card.title}
-              onClick={() => router.push(card.path)}
-              className="rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6 text-left transition hover:-translate-y-1 hover:border-[#d4b46a] hover:bg-[#17314d]"
-            >
-              <p className="text-sm text-slate-400">{card.title}</p>
-
-              <p className="mt-3 text-4xl font-bold text-[#d4b46a]">{card.value}</p>
-
-              <p className="mt-3 text-sm text-slate-400">{card.description}</p>
-
-              <p className="mt-5 text-xs font-semibold text-[#d4b46a]">{t("OPEN SECTION ->")}</p>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-10 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-          <h3 className="text-lg font-semibold text-[#d4b46a]">{t("Portfolio Management")}</h3>
-
-          <p className="mt-2 text-sm leading-6 text-slate-400">
-            {t("Manage investor capital, record operations, monitor hedging positions, review profit allocations and control withdrawal requests.")} </p>
-
-          <div className="mt-4 flex gap-3">
-            <button
-              onClick={() => router.push('/admin/deposits')}
-              className="rounded-lg border border-[#c5a45e]/40 px-5 py-3 text-sm text-[#d4b46a] hover:bg-[#10243b]"
-            >
-              {t("Review Deposit Requests")} </button>
-            <button
-              onClick={() => router.push('/admin/withdrawals')}
-              className="rounded-lg border border-[#c5a45e]/40 px-5 py-3 text-sm text-[#d4b46a] hover:bg-[#10243b]"
-            >
-              {t("Review Withdrawal Requests")} </button>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {activeAssets.map((asset) => (
+              <div key={asset.code}>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {asset.code} {t("· USD per")} {asset.short_unit}
+                </label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="0"
+                  className="tabular-nums"
+                  value={rateDrafts[asset.code] ?? ''}
+                  onChange={(e) =>
+                    setRateEdits((prev) => ({ ...prev, [asset.code]: e.target.value }))
+                  }
+                />
+              </div>
+            ))}
           </div>
         </div>
-      </section>
-    </main>
+      </Card>
+
+      <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((card) => (
+          <StatCard
+            key={card.title}
+            label={card.title}
+            value={card.value}
+            description={card.description}
+            onClick={() => router.push(card.path)}
+          />
+        ))}
+      </div>
+
+      <Card className="mt-10">
+        <h3 className="text-lg font-semibold text-brand-gold">{t("Portfolio Management")}</h3>
+
+        <p className="mt-2 text-sm leading-6 text-slate-400">
+          {t("Manage investor capital, record operations, monitor hedging positions, review profit allocations and control withdrawal requests.")} </p>
+
+        <div className="mt-4 flex gap-3">
+          <Button variant="secondary" onClick={() => router.push('/admin/deposits')}>
+            {t("Review Deposit Requests")}
+          </Button>
+          <Button variant="secondary" onClick={() => router.push('/admin/withdrawals')}>
+            {t("Review Withdrawal Requests")}
+          </Button>
+        </div>
+      </Card>
+    </div>
   )
 }

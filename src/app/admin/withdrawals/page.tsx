@@ -3,23 +3,24 @@
 import { te, useLanguage } from '@/lib/i18n'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { day, show, type WithdrawalRequest } from '@/lib/dmex'
 import { downloadPdf } from '@/lib/pdf'
-import { useRoleGuard } from '@/lib/useRoleGuard'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Textarea, Input } from '@/components/ui/Input'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
+import { SectionLoading, EmptyState } from '@/components/ui/LoadingState'
+import { StatusBadge } from '@/components/ui/Badge'
 
 type Row = WithdrawalRequest & { investor_name?: string | null; investor_email?: string | null }
 
 const statuses = ['pending', 'approved', 'rejected', 'paid', 'cancelled'] as const
-const panel = 'rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-5'
-const field = 'w-full rounded-lg border border-slate-600 bg-[#071426] p-3 text-white'
-const btn = 'rounded-lg bg-[#d4b46a] px-4 py-3 font-semibold text-[#071426] disabled:opacity-50'
 
 export default function AdminWithdrawalsPage() {
   const { t } = useLanguage()
-  const router = useRouter()
-  const { session, loading: authLoading } = useRoleGuard('admin')
+  const { session } = useAdminSession()
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -56,8 +57,8 @@ export default function AdminWithdrawalsPage() {
   }, [session])
 
   useEffect(() => {
-    if (!authLoading && session) void Promise.resolve().then(() => loadRows())
-  }, [authLoading, session, loadRows])
+    if (session) void Promise.resolve().then(() => loadRows())
+  }, [session, loadRows])
 
   function openAction(row: Row, decision: 'approve' | 'reject' | 'pay' | 'cancel') {
     setAction({ row, decision })
@@ -151,38 +152,37 @@ export default function AdminWithdrawalsPage() {
   const pendingCount = rows.filter((r) => r.status === 'pending').length
   const approvedCount = rows.filter((r) => r.status === 'approved').length
 
-  if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading withdrawal requests...")}</main>
-  }
-
   return (
-    <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
-      <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        {t("<- Back to Dashboard")} </button>
-
+    <div className="p-6 md:p-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Withdrawal Requests")}</h1>
+          <h1 className="text-3xl font-bold text-brand-gold">{t("Withdrawal Requests")}</h1>
           <p className="mt-2 text-slate-400">
             {pendingCount} {t("pending review ·")} {approvedCount} {t("approved awaiting payment")} </p>
         </div>
-        <button
-          onClick={exportPdf}
-          className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
-        >
-          {t("Export PDF")} </button>
+        <Button variant="secondary" onClick={exportPdf}>
+          {t("Export PDF")}
+        </Button>
       </div>
 
-      {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
-      {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner>{error}</ErrorBanner>
+        </div>
+      )}
+      {message && (
+        <div className="mt-5">
+          <SuccessBanner>{message}</SuccessBanner>
+        </div>
+      )}
 
       <div className="mt-6 flex flex-wrap gap-2">
         {['all', ...statuses].map((s) => (
           <button
             key={s}
             onClick={() => setFilter(s)}
-            className={`rounded-lg border px-4 py-2 text-sm capitalize ${
-              filter === s ? 'border-[#d4b46a] bg-[#d4b46a] text-[#071426]' : 'border-slate-600 text-slate-300'
+            className={`rounded-lg border px-4 py-2 text-sm capitalize transition ${
+              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-slate-600 text-slate-300 hover:border-brand-gold-dark/60'
             }`}
           >
             {t(s)}
@@ -191,11 +191,13 @@ export default function AdminWithdrawalsPage() {
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
-        {visible.length === 0 ? (
-          <p className="p-6 text-slate-400">{t("No withdrawal requests found.")}</p>
+        {loading ? (
+          <SectionLoading label={t('Loading withdrawal requests...')} />
+        ) : visible.length === 0 ? (
+          <EmptyState>{t("No withdrawal requests found.")}</EmptyState>
         ) : (
           <table className="w-full min-w-[1000px] text-left text-sm">
-            <thead className="bg-[#10243b] text-[#d4b46a]">
+            <thead className="bg-brand-surface text-brand-gold">
               <tr>
                 <th className="p-4">{t("Date")}</th>
                 <th className="p-4">{t("Investor")}</th>
@@ -216,37 +218,32 @@ export default function AdminWithdrawalsPage() {
                   <td className="p-4 tabular-nums">
                     {show(Number(w.amount), w.asset_code)} {w.asset_code}
                   </td>
-                  <td className="p-4 capitalize">{w.status}</td>
+                  <td className="p-4"><StatusBadge status={w.status} /></td>
                   <td className="p-4 text-slate-400">{w.note || w.admin_note || '-'}</td>
                   <td className="p-4 text-slate-400">{w.payment_reference || '-'}</td>
                   <td className="p-4">
                     <div className="flex flex-wrap gap-2">
                       {w.status === 'pending' && (
                         <>
-                          <button onClick={() => openAction(w, 'approve')} className="rounded-lg bg-[#d4b46a] px-3 py-1.5 text-xs font-semibold text-[#071426]">
-                            {t("Approve")} </button>
-                          <button onClick={() => openAction(w, 'reject')} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-400">
-                            {t("Reject")} </button>
-                          <button onClick={() => openAction(w, 'cancel')} className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300">
-                            {t("Cancel")} </button>
+                          <Button size="sm" onClick={() => openAction(w, 'approve')}>{t("Approve")}</Button>
+                          <Button variant="danger" size="sm" onClick={() => openAction(w, 'reject')}>{t("Reject")}</Button>
+                          <Button variant="ghost" size="sm" onClick={() => openAction(w, 'cancel')}>{t("Cancel")}</Button>
                         </>
                       )}
                       {w.status === 'approved' && (
                         <>
-                          <button onClick={() => openAction(w, 'pay')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
-                            {t("Confirm payment")} </button>
-                          <button onClick={() => openAction(w, 'cancel')} className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300">
-                            {t("Cancel")} </button>
+                          <Button size="sm" className="bg-status-success text-white hover:bg-emerald-500" onClick={() => openAction(w, 'pay')}>
+                            {t("Confirm payment")}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => openAction(w, 'cancel')}>{t("Cancel")}</Button>
                         </>
                       )}
                       {['paid', 'rejected', 'cancelled'].includes(w.status) && (
                         <span className="text-xs text-slate-500">{t("Final")}</span>
                       )}
-                      <button
-                        onClick={() => withdrawalPdf(w)}
-                        className="rounded border border-[#c5a45e]/40 px-3 py-1.5 text-xs text-[#d4b46a]"
-                      >
-                        {t("PDF")} </button>
+                      <Button variant="secondary" size="sm" onClick={() => withdrawalPdf(w)}>
+                        {t("PDF")}
+                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -260,8 +257,8 @@ export default function AdminWithdrawalsPage() {
 
       {action && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className={`${panel} w-full max-w-lg`}>
-            <h2 className="text-xl font-semibold text-[#d4b46a]">
+          <Card className="w-full max-w-lg">
+            <h2 className="text-xl font-semibold text-brand-gold">
               {action.decision === 'pay' ? t("Confirm withdrawal payment") : t(`${action.decision} withdrawal request`)}
             </h2>
             <p className="mt-2 text-sm text-slate-300">
@@ -271,13 +268,15 @@ export default function AdminWithdrawalsPage() {
 
             <div className="mt-5 grid gap-4">
               <label className="block text-sm text-slate-300">
-                {t("Admin note (optional)")} <textarea className={`${field} mt-2`} rows={2} value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
+                {t("Admin note (optional)")}
+                <Textarea className="mt-2" rows={2} value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
               </label>
 
               {action.decision === 'pay' && (
                 <>
                   <label className="block text-sm text-slate-300">
-                    {t("Payment reference / transfer ID (required)")} <input className={`${field} mt-2`} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
+                    {t("Payment reference / transfer ID (required)")}
+                    <Input className="mt-2" value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
                   </label>
                   <label className="flex items-start gap-3 text-sm text-slate-300">
                     <input
@@ -293,19 +292,20 @@ export default function AdminWithdrawalsPage() {
             </div>
 
             <div className="mt-6 flex justify-end gap-3">
-              <button onClick={() => setAction(null)} className="rounded-lg border border-slate-600 px-4 py-2 text-sm">
-                {t("Back")} </button>
-              <button
+              <Button variant="ghost" onClick={() => setAction(null)}>
+                {t("Back")}
+              </Button>
+              <Button
                 onClick={submitAction}
-                disabled={busy || (action.decision === 'pay' && (!paidConfirmed || !paymentReference.trim()))}
-                className={btn}
+                loading={busy}
+                disabled={action.decision === 'pay' && (!paidConfirmed || !paymentReference.trim())}
               >
-                {busy ? 'Working...' : 'Confirm'}
-              </button>
+                {t('Confirm')}
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
-    </main>
+    </div>
   )
 }

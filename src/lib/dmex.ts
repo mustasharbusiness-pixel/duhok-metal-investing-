@@ -91,10 +91,25 @@ export const availableBalance = (
   category: 'capital' | 'profit',
 ) => Number((recordedBalance(entries, code, category) - reservedBalance(requests, code, category)).toFixed(8))
 
-export async function loadAllLedgerEntries(investorId: string) {
-  const rows: LedgerEntry[] = []
+/** Fetches every row of a query in 1000-row pages (Supabase/PostgREST's per-request cap),
+ *  rather than relying on a single `.select()` silently truncating at that limit. `page`
+ *  receives (from, to) and must return the same query with `.range(from, to)` applied. */
+export async function fetchAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
+    const { data, error } = await page(from, from + 999)
+    if (error) throw new Error(error.message)
+    rows.push(...(data || []))
+    if ((data || []).length < 1000) break
+  }
+  return rows
+}
+
+export async function loadAllLedgerEntries(investorId: string) {
+  return fetchAllPages<LedgerEntry>((from, to) =>
+    supabase
       .from('investor_asset_ledger')
       .select(
         'id, investor_id, asset_code, amount, entry_type, direction, balance_category, description, reference, operation_id, created_at',
@@ -102,10 +117,6 @@ export async function loadAllLedgerEntries(investorId: string) {
       .eq('investor_id', investorId)
       .order('created_at', { ascending: false })
       .order('id')
-      .range(from, from + 999)
-    if (error) throw error
-    rows.push(...((data || []) as LedgerEntry[]))
-    if ((data || []).length < 1000) break
-  }
-  return rows
+      .range(from, to),
+  )
 }

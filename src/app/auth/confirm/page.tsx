@@ -5,6 +5,9 @@ import { useLanguage } from '@/lib/i18n'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { ErrorBanner } from '@/components/ui/Banner'
 
 export default function ConfirmInvitationPage() {
   const { t } = useLanguage()
@@ -104,10 +107,10 @@ export default function ConfirmInvitationPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#071426] p-6 text-white">
-      <section className="w-full max-w-md rounded-2xl border border-[#c5a45e]/30 bg-[#10243b] p-8">
-        <h1 className="text-3xl font-bold text-[#d4b46a]">{t("DMEX")}</h1>
-        <h2 className="mt-6 text-xl font-semibold">Create Your Password</h2>
+    <main className="flex min-h-screen items-center justify-center bg-brand-navy p-6 text-white">
+      <section className="w-full max-w-md rounded-2xl border border-brand-gold-dark/30 bg-brand-surface p-8">
+        <h1 className="text-3xl font-bold text-brand-gold">{t("DMEX")}</h1>
+        <h2 className="mt-6 text-xl font-semibold">{t("Create Your Password")}</h2>
         <p className="mt-2 text-sm text-slate-400">
           {t("Set a secure password to access your investor account.")} </p>
 
@@ -117,7 +120,7 @@ export default function ConfirmInvitationPage() {
 
         {ready && (
           <form onSubmit={setNewPassword} className="mt-6 space-y-4">
-            <input
+            <Input
               type="password"
               placeholder={t("New password (minimum 8 characters)")}
               value={password}
@@ -125,10 +128,9 @@ export default function ConfirmInvitationPage() {
               required
               minLength={8}
               autoComplete="new-password"
-              className="w-full rounded-lg border border-slate-600 bg-[#071426] p-3 text-white"
             />
 
-            <input
+            <Input
               type="password"
               placeholder={t("Confirm new password")}
               value={confirmPassword}
@@ -136,21 +138,18 @@ export default function ConfirmInvitationPage() {
               required
               minLength={8}
               autoComplete="new-password"
-              className="w-full rounded-lg border border-slate-600 bg-[#071426] p-3 text-white"
             />
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-[#d4b46a] p-3 font-semibold text-[#071426] disabled:opacity-50"
-            >
-              {loading ? 'Saving...' : t("Set Password")}
-            </button>
+            <Button type="submit" loading={loading} className="w-full">
+              {t("Set Password")}
+            </Button>
           </form>
         )}
 
         {error && (
-          <p className="mt-5 break-words text-sm text-red-400">{error}</p>
+          <div className="mt-5">
+            <ErrorBanner>{error}</ErrorBanner>
+          </div>
         )}
       </section>
     </main>

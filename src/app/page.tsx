@@ -6,6 +6,9 @@ import { resolveLoginIdentifier } from '@/lib/iraqiPhone'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { Button } from '@/components/ui/Button'
+import { Input, Label } from '@/components/ui/Input'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
 
 export default function LoginPage() {
   const { t } = useLanguage()
@@ -110,10 +113,10 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#071426] px-5 py-10 text-white">
-      <div className="w-full max-w-md rounded-2xl border border-[#b99a55]/30 bg-[#10243b] p-8 shadow-2xl">
+    <main className="flex min-h-screen items-center justify-center bg-brand-navy px-5 py-10 text-white">
+      <div className="w-full max-w-md rounded-2xl border border-brand-gold-dark/30 bg-brand-surface p-8 shadow-2xl">
         <div className="mb-8 text-center">
-          <div className="mb-3 text-3xl font-bold tracking-widest text-[#d4b46a]">
+          <div className="mb-3 text-3xl font-bold tracking-widest text-brand-gold">
             {t("DMEX")} </div>
           <h1 className="text-2xl font-semibold">{t("Investment Portfolio")}</h1>
           <p className="mt-2 text-sm text-slate-400">
@@ -123,16 +126,13 @@ export default function LoginPage() {
         {!resetMode ? (
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="mb-2 block text-sm text-slate-300">
-                {t("Email or Iraqi Phone")}
-              </label>
-              <input
+              <Label>{t("Email or Iraqi Phone")}</Label>
+              <Input
                 type="text"
                 required
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full rounded-lg border border-slate-600 bg-[#071426] px-4 py-3 outline-none focus:border-[#d4b46a]"
                 placeholder={t("7504551368 or +9647504551368 / Email")}
               />
               <p className="mt-2 text-xs text-slate-500">
@@ -141,37 +141,28 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm text-slate-300">{t("Password")}</label>
-              <input
+              <Label>{t("Password")}</Label>
+              <Input
                 type="password"
                 required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-slate-600 bg-[#071426] px-4 py-3 outline-none focus:border-[#d4b46a]"
                 placeholder={t("Enter your password")}
               />
             </div>
 
-            {error && (
-              <p className="rounded-lg bg-red-950/60 p-3 text-sm text-red-300">
-                {error}
-              </p>
-            )}
+            {error && <ErrorBanner>{error}</ErrorBanner>}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-[#c5a45e] px-4 py-3 font-semibold text-[#071426] transition hover:bg-[#dfc27e] disabled:opacity-50"
-            >
-              {loading ? t("Signing in...") : t("Sign In")}
-            </button>
+            <Button type="submit" loading={loading} className="w-full">
+              {t("Sign In")}
+            </Button>
 
             <p className="mt-4 text-center">
               <button
                 type="button"
                 onClick={() => { setResetMode(true); setError(''); setMessage(''); }}
-                className="text-sm text-[#d4b46a] hover:underline"
+                className="text-sm text-brand-gold hover:underline"
               >
                 {t("Forgot your password?")} </button>
             </p>
@@ -180,46 +171,30 @@ export default function LoginPage() {
           <>
             <form onSubmit={sendResetLink} className="space-y-5">
               <div>
-                <label className="mb-2 block text-sm text-slate-300">
-                  {t("Email or Iraqi Phone")}
-                </label>
-                <input
+                <Label>{t("Email or Iraqi Phone")}</Label>
+                <Input
                   type="text"
                   required
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  className="w-full rounded-lg border border-slate-600 bg-[#071426] px-4 py-3 outline-none focus:border-[#d4b46a]"
                   placeholder={t("Enter your email for password reset")}
                 />
               </div>
 
-              {error && (
-                <p className="rounded-lg bg-red-950/60 p-3 text-sm text-red-300">
-                  {error}
-                </p>
-              )}
+              {error && <ErrorBanner>{error}</ErrorBanner>}
+              {message && <SuccessBanner>{message}</SuccessBanner>}
 
-              {message && (
-                <p className="rounded-lg bg-emerald-950/50 p-3 text-sm text-emerald-300">
-                  {message}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full rounded-lg bg-[#c5a45e] px-4 py-3 font-semibold text-[#071426] transition hover:bg-[#dfc27e] disabled:opacity-50"
-              >
-                {loading ? 'Sending...' : t("Send Reset Link")}
-              </button>
+              <Button type="submit" loading={loading} className="w-full">
+                {t("Send Reset Link")}
+              </Button>
             </form>
 
             <p className="mt-4 text-center">
               <button
                 type="button"
                 onClick={() => { setResetMode(false); setError(''); setMessage(''); }}
-                className="text-sm text-[#d4b46a] hover:underline"
+                className="text-sm text-brand-gold hover:underline"
               >
                 {t("Back to sign in")} </button>
             </p>

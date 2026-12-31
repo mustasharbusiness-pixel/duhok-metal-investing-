@@ -3,10 +3,14 @@
 import { te, useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { day, show } from '@/lib/dmex'
 import { downloadPdf } from '@/lib/pdf'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
+import { SectionLoading, EmptyState } from '@/components/ui/LoadingState'
+import { StatusBadge } from '@/components/ui/Badge'
 
 type Deposit = {
   id: string
@@ -25,7 +29,7 @@ const statuses = ['pending', 'approved', 'rejected'] as const
 
 export default function AdminDepositsPage() {
   const { t } = useLanguage()
-  const router = useRouter()
+  const { session } = useAdminSession()
   const [deposits, setDeposits] = useState<Deposit[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -34,30 +38,10 @@ export default function AdminDepositsPage() {
   const [filter, setFilter] = useState('all')
 
   useEffect(() => {
+    if (!session) return
     let active = true
 
     async function load() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!active) return
-      if (!user) {
-        router.replace('/')
-        return
-      }
-
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role, is_active')
-        .eq('id', user.id)
-        .single()
-
-      if (!active) return
-      if (profile?.role !== 'admin' || profile?.is_active !== true) {
-        router.replace('/')
-        return
-      }
-
       const { data, error: queryError } = await supabase
         .from('deposit_requests')
         .select('id, investor_id, asset_code, amount, reference, status, admin_note, created_at, processed_at, profiles!deposit_requests_investor_id_fkey(full_name)')
@@ -78,7 +62,7 @@ export default function AdminDepositsPage() {
     return () => {
       active = false
     }
-  }, [router])
+  }, [session])
 
   async function updateStatus(id: string, status: string, note: string) {
     setBusy(true)
@@ -171,40 +155,36 @@ export default function AdminDepositsPage() {
 
   const visible = filter === 'all' ? deposits : deposits.filter((d) => d.status === filter)
 
-  if (loading) {
-    return (
-      <main className="min-h-screen bg-[#071426] p-10 text-white">
-        {t("Loading deposit requests...")} </main>
-    )
-  }
-
   return (
-    <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
-      <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        {t("<- Back to Dashboard")} </button>
-
+    <div className="p-6 md:p-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Deposit Requests")}</h1>
+          <h1 className="text-3xl font-bold text-brand-gold">{t("Deposit Requests")}</h1>
           <p className="mt-2 text-slate-400">{t("Review and approve investor deposit requests.")}</p>
         </div>
-        <button
-          onClick={exportPdf}
-          className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]"
-        >
-          {t("Export PDF")} </button>
+        <Button variant="secondary" onClick={exportPdf}>
+          {t("Export PDF")}
+        </Button>
       </div>
 
-      {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
-      {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner>{error}</ErrorBanner>
+        </div>
+      )}
+      {message && (
+        <div className="mt-5">
+          <SuccessBanner>{message}</SuccessBanner>
+        </div>
+      )}
 
       <div className="mt-6 flex flex-wrap gap-2">
         {['all', ...statuses].map((s) => (
           <button
             key={s}
             onClick={() => setFilter(s)}
-            className={`rounded-lg border px-4 py-2 text-sm capitalize ${
-              filter === s ? 'border-[#d4b46a] bg-[#d4b46a] text-[#071426]' : 'border-slate-600 text-slate-300'
+            className={`rounded-lg border px-4 py-2 text-sm capitalize transition ${
+              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-slate-600 text-slate-300 hover:border-brand-gold-dark/60'
             }`}
           >
             {t(s)}
@@ -213,11 +193,13 @@ export default function AdminDepositsPage() {
       </div>
 
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
-        {visible.length === 0 ? (
-          <p className="p-6 text-slate-400">{t("No deposit requests found.")}</p>
+        {loading ? (
+          <SectionLoading label={t('Loading deposit requests...')} />
+        ) : visible.length === 0 ? (
+          <EmptyState>{t("No deposit requests found.")}</EmptyState>
         ) : (
           <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-[#10243b] text-[#d4b46a]">
+            <thead className="bg-brand-surface text-brand-gold">
               <tr>
                 <th className="p-4">{t("Date")}</th>
                 <th className="p-4">{t("Investor")}</th>
@@ -236,17 +218,20 @@ export default function AdminDepositsPage() {
                   <td className="p-4">{d.asset_code}</td>
                   <td className="p-4 tabular-nums">{Number(d.amount).toLocaleString()}</td>
                   <td className="p-4 text-slate-300">{d.reference}</td>
-                  <td className="p-4 capitalize">{d.status}</td>
+                  <td className="p-4"><StatusBadge status={d.status} /></td>
                   <td className="p-4">
                     {d.status === 'pending' && (
                       <div className="flex flex-col gap-2">
-                        <button
+                        <Button
+                          size="sm"
                           disabled={busy}
                           onClick={() => updateStatus(d.id, 'approved', '')}
-                          className="rounded-lg bg-[#d4b46a] px-4 py-2 font-semibold text-[#071426] text-xs disabled:opacity-50"
                         >
-                          {t("Approve")} </button>
-                        <button
+                          {t("Approve")}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
                           disabled={busy}
                           onClick={() => {
                             const note = window.prompt('Rejection reason:')
@@ -254,17 +239,15 @@ export default function AdminDepositsPage() {
                               void updateStatus(d.id, 'rejected', note)
                             }
                           }}
-                          className="rounded-lg border border-red-500/40 px-4 py-2 text-red-400 text-xs disabled:opacity-50"
                         >
-                          {t("Reject")} </button>
+                          {t("Reject")}
+                        </Button>
                       </div>
                     )}
                     {d.status !== 'pending' && <span className="text-slate-400">{d.processed_at ? new Date(d.processed_at).toLocaleDateString() : '-'}</span>}
-                    <button
-                      onClick={() => depositPdf(d)}
-                      className="mt-2 block rounded border border-[#c5a45e]/40 px-3 py-1 text-xs text-[#d4b46a]"
-                    >
-                      {t("PDF")} </button>
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => depositPdf(d)}>
+                      {t("PDF")}
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -274,6 +257,6 @@ export default function AdminDepositsPage() {
       </div>
       <p className="mt-4 text-xs text-slate-500">
         {t("Approving a deposit credits the investor's capital ledger for the requested asset and amount.")} </p>
-    </main>
+    </div>
   )
 }

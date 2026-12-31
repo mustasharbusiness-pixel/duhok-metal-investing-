@@ -4,6 +4,28 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  /* DMEX brand tokens. Change these two to retheme the whole app. */
+  --color-brand-gold: #d4b46a;
+  --color-brand-gold-dark: #c5a45e;
+  --color-brand-gold-hover: #dfc27e;
+
+  --color-brand-navy: #071426;
+  --color-brand-surface: #10243b;
+  --color-brand-surface-hover: #17314d;
+  --color-brand-border: #c5a45e;
+
+  /* Status colors used by Badge / Banner for pending/approved/paid/etc. */
+  --color-status-success: #34d399;
+  --color-status-success-bg: #064e3b;
+  --color-status-danger: #f87171;
+  --color-status-danger-bg: #450a0a;
+  --color-status-warning: #fbbf24;
+  --color-status-warning-bg: #451a03;
+  --color-status-info: #60a5fa;
+  --color-status-info-bg: #0c2d57;
+  --color-status-neutral: #94a3b8;
+  --color-status-neutral-bg: #1e293b;
 }
 
 @theme inline {
@@ -11,6 +33,25 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --color-brand-gold: var(--color-brand-gold);
+  --color-brand-gold-dark: var(--color-brand-gold-dark);
+  --color-brand-gold-hover: var(--color-brand-gold-hover);
+  --color-brand-navy: var(--color-brand-navy);
+  --color-brand-surface: var(--color-brand-surface);
+  --color-brand-surface-hover: var(--color-brand-surface-hover);
+  --color-brand-border: var(--color-brand-border);
+
+  --color-status-success: var(--color-status-success);
+  --color-status-success-bg: var(--color-status-success-bg);
+  --color-status-danger: var(--color-status-danger);
+  --color-status-danger-bg: var(--color-status-danger-bg);
+  --color-status-warning: var(--color-status-warning);
+  --color-status-warning-bg: var(--color-status-warning-bg);
+  --color-status-info: var(--color-status-info);
+  --color-status-info-bg: var(--color-status-info-bg);
+  --color-status-neutral: var(--color-status-neutral);
+  --color-status-neutral-bg: var(--color-status-neutral-bg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -24,4 +65,28 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+@keyframes dmex-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.dmex-spinner {
+  animation: dmex-spin 0.7s linear infinite;
+}
+
+@keyframes dmex-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.dmex-skeleton {
+  animation: dmex-pulse 1.4s ease-in-out infinite;
 }

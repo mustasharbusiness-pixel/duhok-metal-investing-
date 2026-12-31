@@ -3,9 +3,14 @@
 import { useLanguage } from '@/lib/i18n'
 
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { useRoleGuard } from '@/lib/useRoleGuard'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Input } from '@/components/ui/Input'
+import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
+import { SectionLoading } from '@/components/ui/LoadingState'
+import { ActiveBadge } from '@/components/ui/Badge'
 
 type Asset = {
   code: string
@@ -20,8 +25,7 @@ type Asset = {
 
 export default function AdminAssetsPage() {
   const { t } = useLanguage()
-  const router = useRouter()
-  const { session, loading: authLoading } = useRoleGuard('admin')
+  const { session } = useAdminSession()
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -50,8 +54,8 @@ export default function AdminAssetsPage() {
   }, [])
 
   useEffect(() => {
-    if (!authLoading && session) void Promise.resolve().then(() => loadAssets())
-  }, [authLoading, session, loadAssets])
+    if (session) void Promise.resolve().then(() => loadAssets())
+  }, [session, loadAssets])
 
   async function addAsset(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -97,66 +101,64 @@ export default function AdminAssetsPage() {
     if (updateError) {
       setError(updateError.message)
     } else {
-      setMessage(`${asset.code} ${asset.is_active ? 'deactivated' : 'activated'}.`)
+      setMessage(
+        `${asset.code} ${asset.is_active ? t('deactivated') : t('activated')}.`,
+      )
       await loadAssets()
     }
     setBusy(false)
   }
 
-  if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading assets...")}</main>
-  }
-
   return (
-    <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
-      <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        {t("<- Back to Dashboard")} </button>
-
-      <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Assets Management")}</h1>
+    <div className="p-6 md:p-10">
+      <h1 className="text-3xl font-bold text-brand-gold">{t("Assets Management")}</h1>
       <p className="mt-2 text-slate-400">{t("Manage registered assets and units.")}</p>
 
-      {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
-      {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner>{error}</ErrorBanner>
+        </div>
+      )}
+      {message && (
+        <div className="mt-5">
+          <SuccessBanner>{message}</SuccessBanner>
+        </div>
+      )}
 
-      <section className="mt-8 rounded-xl border border-[#c5a45e]/20 bg-[#10243b] p-6">
-        <h2 className="text-xl font-semibold text-[#d4b46a]">{t("Add Asset")}</h2>
+      <Card className="mt-8">
+        <h2 className="text-xl font-semibold text-brand-gold">{t("Add Asset")}</h2>
         <form onSubmit={addAsset} className="mt-5 grid gap-4 md:grid-cols-3">
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3 uppercase"
+          <Input
+            className="uppercase"
             placeholder={t("Code (e.g. XAU)")}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
           />
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+          <Input
             placeholder={t("Name (e.g. Gold)")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+          <Input
             placeholder={t("Unit (e.g. Gram)")}
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
             required
           />
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+          <Input
             placeholder={t("Short unit (e.g. g)")}
             value={shortUnit}
             onChange={(e) => setShortUnit(e.target.value)}
             required
           />
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+          <Input
             placeholder={t("Purpose (optional)")}
             value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
           />
-          <input
-            className="rounded-lg border border-slate-600 bg-[#071426] p-3"
+          <Input
             type="number"
             min="0"
             max="8"
@@ -165,61 +167,57 @@ export default function AdminAssetsPage() {
             onChange={(e) => setDecimals(e.target.value)}
             required
           />
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-[#d4b46a] px-5 py-3 font-semibold text-[#071426] disabled:opacity-50 md:col-span-3"
-          >
-            {t("Add Asset")} </button>
+          <Button type="submit" loading={busy} className="md:col-span-3">
+            {t("Add Asset")}
+          </Button>
         </form>
-      </section>
+      </Card>
 
       <div className="mt-8 overflow-x-auto rounded-xl border border-slate-700">
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-[#10243b] text-[#d4b46a]">
-            <tr>
-              <th className="p-4">{t("Code")}</th>
-              <th className="p-4">{t("Name")}</th>
-              <th className="p-4">{t("Unit")}</th>
-              <th className="p-4">{t("Short")}</th>
-              <th className="p-4">{t("Decimals")}</th>
-              <th className="p-4">{t("Purpose")}</th>
-              <th className="p-4">{t("Status")}</th>
-              <th className="p-4">{t("Action")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {assets.map((asset) => (
-              <tr key={asset.code} className="border-t border-slate-700">
-                <td className="p-4 font-semibold">{asset.code}</td>
-                <td className="p-4">{asset.name}</td>
-                <td className="p-4">{asset.unit}</td>
-                <td className="p-4">{asset.short_unit}</td>
-                <td className="p-4">{asset.decimals}</td>
-                <td className="p-4 text-slate-400">{asset.purpose || '-'}</td>
-                <td className="p-4">
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs ${
-                      asset.is_active ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'
-                    }`}
-                  >
-                    {asset.is_active ? t('Active') : t('Inactive')}
-                  </span>
-                </td>
-                <td className="p-4">
-                  <button
-                    disabled={busy}
-                    onClick={() => toggleActive(asset)}
-                    className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-[#d4b46a] disabled:opacity-50"
-                  >
-                    {asset.is_active ? 'Deactivate' : 'Activate'}
-                  </button>
-                </td>
+        {loading ? (
+          <SectionLoading label={t('Loading assets...')} />
+        ) : (
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="bg-brand-surface text-brand-gold">
+              <tr>
+                <th className="p-4">{t("Code")}</th>
+                <th className="p-4">{t("Name")}</th>
+                <th className="p-4">{t("Unit")}</th>
+                <th className="p-4">{t("Short")}</th>
+                <th className="p-4">{t("Decimals")}</th>
+                <th className="p-4">{t("Purpose")}</th>
+                <th className="p-4">{t("Status")}</th>
+                <th className="p-4">{t("Action")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {assets.map((asset) => (
+                <tr key={asset.code} className="border-t border-slate-700">
+                  <td className="p-4 font-semibold">{asset.code}</td>
+                  <td className="p-4">{asset.name}</td>
+                  <td className="p-4">{asset.unit}</td>
+                  <td className="p-4">{asset.short_unit}</td>
+                  <td className="p-4">{asset.decimals}</td>
+                  <td className="p-4 text-slate-400">{asset.purpose || '-'}</td>
+                  <td className="p-4">
+                    <ActiveBadge active={asset.is_active} />
+                  </td>
+                  <td className="p-4">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => toggleActive(asset)}
+                    >
+                      {asset.is_active ? t('Deactivate') : t('Activate')}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
-    </main>
+    </div>
   )
 }

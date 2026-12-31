@@ -3,10 +3,13 @@
 import { te, useLanguage } from '@/lib/i18n'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { downloadPdf } from '@/lib/pdf'
-import { useRoleGuard } from '@/lib/useRoleGuard'
+import { useAdminSession } from '@/lib/adminSession'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { ErrorBanner } from '@/components/ui/Banner'
+import { SectionLoading, EmptyState } from '@/components/ui/LoadingState'
 
 type AuditRow = {
   id: string
@@ -22,15 +25,14 @@ type AuditRow = {
 
 export default function AdminAuditPage() {
   const { t } = useLanguage()
-  const router = useRouter()
-  const { session, loading: authLoading } = useRoleGuard('admin')
+  const { session } = useAdminSession()
   const [rows, setRows] = useState<AuditRow[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!authLoading && session) {
+    if (session) {
       void (async () => {
         const { data, error: e } = await supabase
           .from('audit_logs')
@@ -42,7 +44,7 @@ export default function AdminAuditPage() {
         setLoading(false)
       })()
     }
-  }, [authLoading, session])
+  }, [session])
 
   function entryPdf(r: AuditRow) {
     void downloadPdf({
@@ -97,35 +99,36 @@ export default function AdminAuditPage() {
       )
     : rows
 
-  if (loading || authLoading) {
-    return <main className="min-h-screen bg-[#071426] p-8 text-white">{t("Loading audit logs...")}</main>
-  }
-
   return (
-    <main className="min-h-screen bg-[#071426] p-6 text-white md:p-10">
-      <button onClick={() => router.push('/admin')} className="mb-8 text-sm text-[#d4b46a]">
-        {t("<- Back to Dashboard")} </button>
+    <div className="p-6 md:p-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#d4b46a]">{t("Audit log")}</h1>
+          <h1 className="text-3xl font-bold text-brand-gold">{t("Audit log")}</h1>
           <p className="mt-2 text-slate-400">{t("Append-only record of financial actions (latest 500).")}</p>
         </div>
-        <button onClick={exportPdf} className="rounded-lg border border-[#c5a45e]/40 px-4 py-2 text-sm text-[#d4b46a]">
-          {t("Export PDF")} </button>
+        <Button variant="secondary" onClick={exportPdf}>
+          {t("Export PDF")}
+        </Button>
       </div>
-      <input
-        className="mt-6 w-full max-w-md rounded-lg border border-slate-600 bg-[#10243b] p-3 text-sm text-white"
+      <Input
+        className="mt-6 max-w-md bg-brand-surface"
         placeholder={t("Search by action, actor, summary...")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
+      {error && (
+        <div className="mt-5">
+          <ErrorBanner>{error}</ErrorBanner>
+        </div>
+      )}
       <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
-        {visible.length === 0 ? (
-          <p className="p-6 text-slate-400">{t("No audit entries found.")}</p>
+        {loading ? (
+          <SectionLoading label={t('Loading audit logs...')} />
+        ) : visible.length === 0 ? (
+          <EmptyState>{t("No audit entries found.")}</EmptyState>
         ) : (
           <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-[#10243b] text-[#d4b46a]">
+            <thead className="bg-brand-surface text-brand-gold">
               <tr><th className="p-3">{t("Date")}</th><th className="p-3">{t("Actor")}</th><th className="p-3">{t("Action")}</th><th className="p-3">{t("Summary")}</th><th className="p-3">{t("PDF")}</th></tr>
             </thead>
             <tbody>
@@ -136,7 +139,9 @@ export default function AdminAuditPage() {
                   <td className="p-3">{r.action}</td>
                   <td className="p-3 text-slate-400">{r.summary || '-'}</td>
                   <td className="p-3">
-                    <button onClick={() => entryPdf(r)} className="rounded border border-[#c5a45e]/40 px-2 py-1 text-xs text-[#d4b46a]">{t("PDF")}</button>
+                    <Button variant="secondary" size="sm" onClick={() => entryPdf(r)}>
+                      {t("PDF")}
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -144,6 +149,6 @@ export default function AdminAuditPage() {
           </table>
         )}
       </div>
-    </main>
+    </div>
   )
 }
