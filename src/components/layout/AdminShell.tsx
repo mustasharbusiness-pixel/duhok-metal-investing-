@@ -5,6 +5,7 @@ import { useLanguage } from '@/lib/i18n'
 import { supabase } from '@/lib/supabase'
 import { useAdminSession } from '@/lib/adminSession'
 import { FullScreenLoading } from '@/components/ui/LoadingState'
+import { TickerTape } from '@/components/market/TickerTape'
 
 type NavItem = { label: string; href: string }
 
@@ -90,6 +91,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             {t('Sign Out')}
           </button>
         </header>
+
+        <TickerTape />
 
         <main className="min-w-0 flex-1">{children}</main>
       </div>

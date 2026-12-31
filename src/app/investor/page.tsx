@@ -2,17 +2,20 @@
 
 import { te, useLanguage } from '@/lib/i18n'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import {
   ASSETS,
   availableBalance,
   day,
   loadAllLedgerEntries,
+  recordedBalance,
+  resolveRate,
   reservedBalance,
   show,
   usd,
   type LedgerEntry,
+  type RateRow,
   type WithdrawalRequest,
 } from '@/lib/dmex'
 import { downloadPdf } from '@/lib/pdf'
@@ -22,6 +25,8 @@ import { Card } from '@/components/ui/Card'
 import { Input, Select } from '@/components/ui/Input'
 import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
 import { SectionLoading } from '@/components/ui/LoadingState'
+import { AllocationDonut } from '@/components/charts/AllocationDonut'
+import { ASSET_COLORS } from '@/lib/assetColors'
 
 type OperationHistory = {
   id: string
@@ -63,11 +68,12 @@ export default function InvestorPage() {
   const [date, setDate] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [rates, setRates] = useState<RateRow[]>([])
 
   const load = useCallback(async (userId: string) => {
     setLoading(true)
     try {
-      const [ledger, requests, snapshots, alloc] = await Promise.all([
+      const [ledger, requests, snapshots, alloc, priceRates] = await Promise.all([
         loadAllLedgerEntries(userId),
         supabase
           .from('withdrawal_requests')
@@ -80,10 +86,17 @@ export default function InvestorPage() {
           .select('id, operation_id, eligible_asset_code, eligible_balance, profit_usd, status')
           .eq('investor_id', userId)
           .order('created_at', { ascending: false }),
+        supabase
+          .from('daily_price_rates')
+          .select('rate_date, asset_code, price_usd')
+          .order('rate_date', { ascending: false }),
       ])
       if (requests.error) throw requests.error
       if (snapshots.error) throw snapshots.error
       if (alloc.error) throw alloc.error
+      // Price rates are informational (asset-allocation valuation only); don't block the whole
+      // dashboard on them if the read ever fails.
+      if (!priceRates.error) setRates((priceRates.data as RateRow[]) || [])
 
       setEntries(ledger)
       setWithdrawals((requests.data as WithdrawalRequest[]) || [])
@@ -298,6 +311,24 @@ export default function InvestorPage() {
     }
   }
 
+  const allocationSlices = useMemo(() => {
+    const today = day(new Date())
+    const assetSlices = ASSETS.map((a) => {
+      const capital = recordedBalance(entries, a.code, 'capital')
+      const rate = resolveRate(rates, a.code, today)
+      return {
+        code: a.code,
+        label: `${a.code} · ${a.name}`,
+        value: capital * rate.price,
+        color: ASSET_COLORS[a.code] || '#9ca3af',
+      }
+    })
+    const profitUsd = recordedBalance(entries, 'USD', 'profit')
+    return profitUsd > 0
+      ? [...assetSlices, { code: 'PROFIT', label: t('Profit (USD)'), value: profitUsd, color: '#34d399' }]
+      : assetSlices
+  }, [entries, rates, t])
+
   if (loading) {
     return <SectionLoading label={t("Loading your account...")} />
   }
@@ -343,6 +374,15 @@ export default function InvestorPage() {
           )
         })}
       </ul>
+
+      <Card className="mt-9">
+        <h2 className="text-lg font-semibold text-brand-gold">{t("Your allocation")}</h2>
+        <p className="mt-1 text-xs text-slate-400">
+          {t("Your capital and profit valued in USD at the admin's most recent daily price rates.")} </p>
+        <div className="mt-5">
+          <AllocationDonut slices={allocationSlices} centerLabel={t("Total")} />
+        </div>
+      </Card>
 
       <section className="mt-9">
         <h2 className="text-lg font-semibold">{t("Operation history")}</h2>

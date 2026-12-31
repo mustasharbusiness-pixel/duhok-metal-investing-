@@ -26,6 +26,23 @@ export const usd = (value: number) =>
 export const day = (value: string | Date) =>
   new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' })
 
+export type RateRow = { rate_date: string; asset_code: string; price_usd: number }
+
+/** Resolves the USD valuation rate for an asset on a given day: an exact rate for that day if
+ *  one was saved, else the most recent earlier saved rate (carried forward), else 1 for USD
+ *  itself, else 0 (no rate available). Shared by the admin dashboard (fund-wide valuation) and
+ *  the investor dashboard (per-investor allocation value). */
+export function resolveRate(rates: RateRow[], code: string, date: string) {
+  const exact = rates.find((r) => r.asset_code === code && r.rate_date === date)
+  if (exact) return { price: Number(exact.price_usd), exact: true, fromDate: date as string | null }
+  const previous = rates
+    .filter((r) => r.asset_code === code && r.rate_date <= date)
+    .sort((a, b) => b.rate_date.localeCompare(a.rate_date))[0]
+  if (previous) return { price: Number(previous.price_usd), exact: false, fromDate: previous.rate_date }
+  if (code === 'USD') return { price: 1, exact: false, fromDate: null as string | null }
+  return { price: 0, exact: false, fromDate: null as string | null }
+}
+
 export type LedgerEntry = {
   id: string
   investor_id: string

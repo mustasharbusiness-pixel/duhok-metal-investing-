@@ -5,13 +5,15 @@ import { useLanguage } from '@/lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { day, fetchAllPages, show, usd } from '@/lib/dmex'
+import { day, fetchAllPages, resolveRate, show, usd, type RateRow } from '@/lib/dmex'
 import { useAdminSession } from '@/lib/adminSession'
 import { Button } from '@/components/ui/Button'
 import { Card, StatCard } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { ErrorBanner, SuccessBanner } from '@/components/ui/Banner'
 import { SectionLoading } from '@/components/ui/LoadingState'
+import { AllocationDonut } from '@/components/charts/AllocationDonut'
+import { ASSET_COLORS } from '@/lib/assetColors'
 
 type DashboardCounts = {
   investors: number
@@ -28,12 +30,6 @@ type AssetMeta = {
   is_active: boolean
 }
 
-type RateRow = {
-  rate_date: string
-  asset_code: string
-  price_usd: number
-}
-
 type LedgerSummaryRow = {
   asset_code: string
   amount: number
@@ -47,17 +43,6 @@ const initialCounts: DashboardCounts = {
   operations: 0,
   pendingDeposits: 0,
   pendingWithdrawals: 0,
-}
-
-function resolveRate(rates: RateRow[], code: string, date: string) {
-  const exact = rates.find((r) => r.asset_code === code && r.rate_date === date)
-  if (exact) return { price: Number(exact.price_usd), exact: true, fromDate: date }
-  const previous = rates
-    .filter((r) => r.asset_code === code && r.rate_date <= date)
-    .sort((a, b) => b.rate_date.localeCompare(a.rate_date))[0]
-  if (previous) return { price: Number(previous.price_usd), exact: false, fromDate: previous.rate_date }
-  if (code === "USD") return { price: 1, exact: false, fromDate: null }
-  return { price: 0, exact: false, fromDate: null }
 }
 
 export default function AdminDashboard() {
@@ -190,6 +175,19 @@ export default function AdminDashboard() {
 
   const totalUsdValue = useMemo(
     () => Number(valuationRows.reduce((sum, r) => sum + r.valueUsd, 0).toFixed(2)),
+    [valuationRows],
+  )
+
+  const allocationSlices = useMemo(
+    () =>
+      valuationRows
+        .filter((r) => r.valueUsd > 0)
+        .map((r) => ({
+          code: r.code,
+          label: `${r.code} · ${r.name}`,
+          value: r.valueUsd,
+          color: ASSET_COLORS[r.code] || '#9ca3af',
+        })),
     [valuationRows],
   )
 
@@ -482,6 +480,18 @@ export default function AdminDashboard() {
               </div>
             ))}
           </div>
+        </div>
+      </Card>
+
+      <Card className="mt-6">
+        <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">
+          {t("Fund allocation by asset")}
+        </p>
+        <p className="mt-1 text-xs text-slate-400">
+          {t("Share of total fund value (USD) held in each asset, at the price rates for")} {rateDate}.
+        </p>
+        <div className="mt-5">
+          <AllocationDonut slices={allocationSlices} centerLabel={t("Total")} />
         </div>
       </Card>
 

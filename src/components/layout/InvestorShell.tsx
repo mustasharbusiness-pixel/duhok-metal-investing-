@@ -5,6 +5,7 @@ import { useLanguage } from '@/lib/i18n'
 import { supabase } from '@/lib/supabase'
 import { useInvestorSession } from '@/lib/adminSession'
 import { FullScreenLoading } from '@/components/ui/LoadingState'
+import { TickerTape } from '@/components/market/TickerTape'
 
 /** Shared chrome for /investor/*: topbar with the two investor pages always reachable (the
  *  deposit page previously had no way back except the browser's back button), plus the single
@@ -26,6 +27,8 @@ export function InvestorShell({ children }: { children: React.ReactNode }) {
 
   return (
     <main className="min-h-screen bg-brand-navy text-white">
+      <TickerTape />
+
       <div className="mx-auto max-w-2xl px-5 py-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
