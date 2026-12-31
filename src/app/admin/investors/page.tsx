@@ -183,7 +183,7 @@ export default function InvestorsPage() {
       <h1 className="text-3xl font-bold text-brand-gold">
         {t("Investors Management")} </h1>
 
-      <p className="mt-2 text-slate-400">
+      <p className="mt-2 text-ink-muted">
         {t("Manage investor accounts and invitations.")} </p>
 
       <Card className="mt-8">
@@ -225,7 +225,7 @@ export default function InvestorsPage() {
                 onChange={(e) => setPhone(e.target.value)}
                 required
               />
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-ink-faint">
                 {t("Accepted formats: 7504551368 or +9647504551368")}
               </p>
             </div>
@@ -260,12 +260,12 @@ export default function InvestorsPage() {
           <div className="mt-4 rounded-lg border border-brand-gold/40 bg-brand-navy p-4 text-sm">
             <p className="text-brand-gold">{t("Investor Login Credentials")}</p>
             <p className="mt-2">
-              <span className="text-slate-400">{t("Phone / Email")}: </span>
-              <span dir="ltr" className="font-mono text-white">{credential.account}</span>
+              <span className="text-ink-muted">{t("Phone / Email")}: </span>
+              <span dir="ltr" className="font-mono text-ink">{credential.account}</span>
             </p>
             <p className="mt-1">
-              <span className="text-slate-400">{t("Temporary Password")}: </span>
-              <span dir="ltr" className="font-mono text-white">{credential.password}</span>
+              <span className="text-ink-muted">{t("Temporary Password")}: </span>
+              <span dir="ltr" className="font-mono text-ink">{credential.password}</span>
             </p>
           </div>
         )}
@@ -279,14 +279,14 @@ export default function InvestorsPage() {
 
       <Card className="mt-8 p-5">
         <div className="flex justify-between">
-          <span className="text-slate-300">{t("Total Investors")}</span>
+          <span className="text-ink-soft">{t("Total Investors")}</span>
           <span className="text-2xl font-bold text-brand-gold">
             {investors.length}
           </span>
         </div>
       </Card>
 
-      <div className="mt-8 overflow-x-auto rounded-xl border border-slate-700">
+      <div className="mt-8 overflow-x-auto rounded-xl border border-hairline">
         {loading ? (
           <SectionLoading label={t('Loading investors...')} />
         ) : error && investors.length === 0 ? (
@@ -307,7 +307,7 @@ export default function InvestorsPage() {
             </thead>
             <tbody>
               {investors.map((investor) => (
-                <tr key={investor.id} className="border-t border-slate-700">
+                <tr key={investor.id} className="border-t border-hairline">
                   <td className="p-4">{investor.full_name || 'Unnamed'}</td>
                   <td className="p-4 font-mono" dir="ltr">
                     {investor.phone ?? investor.email ?? '—'}

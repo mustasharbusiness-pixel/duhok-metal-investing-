@@ -32,9 +32,9 @@ export function StatCard({
         onClick ? 'hover:-translate-y-1 hover:border-brand-gold hover:bg-brand-surface-hover' : ''
       }`}
     >
-      <p className="text-sm text-slate-400">{label}</p>
+      <p className="text-sm text-ink-muted">{label}</p>
       <p className="mt-3 text-4xl font-bold text-brand-gold">{value}</p>
-      {description && <p className="mt-3 text-sm text-slate-400">{description}</p>}
+      {description && <p className="mt-3 text-sm text-ink-muted">{description}</p>}
       {onClick && (
         <p className="mt-5 text-xs font-semibold text-brand-gold">{t("OPEN SECTION ->")}</p>
       )}

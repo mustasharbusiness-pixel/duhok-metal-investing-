@@ -170,7 +170,7 @@ export default function AdminCustodyPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-brand-gold">{t("Fund custodian ledger")}</h1>
-          <p className="mt-2 text-slate-400">{t("Vault and bank reality, reconciled against investor ownership.")}</p>
+          <p className="mt-2 text-ink-muted">{t("Vault and bank reality, reconciled against investor ownership.")}</p>
         </div>
         <Button variant="secondary" onClick={exportPdf}>
           {t("Export PDF")}
@@ -195,7 +195,7 @@ export default function AdminCustodyPage() {
             <h2 className="text-lg font-semibold text-brand-gold">{t("Reconciliation matrix")}</h2>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[700px] text-left text-sm">
-                <thead className="text-slate-400">
+                <thead className="text-ink-muted">
                   <tr><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Fund custody")}</th><th className="p-2">{t("Investor ownership")}</th><th className="p-2">{t("Difference")}</th></tr>
                 </thead>
                 <tbody>
@@ -204,11 +204,11 @@ export default function AdminCustodyPage() {
                     const o = ownership(a.code)
                     const diff = Number((c - o).toFixed(8))
                     return (
-                      <tr key={a.code} className="border-t border-slate-700">
+                      <tr key={a.code} className="border-t border-hairline">
                         <td className="p-2">{a.name} ({a.code})</td>
                         <td className="p-2 tabular-nums">{show(c, a.code)} {a.unit}</td>
                         <td className="p-2 tabular-nums">{show(o, a.code)} {a.unit}</td>
-                        <td className={`p-2 tabular-nums ${Math.abs(diff) < 1e-6 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                        <td className={`p-2 tabular-nums ${Math.abs(diff) < 1e-6 ? 'text-status-success' : 'text-status-warning'}`}>
                           {show(diff, a.code)} {a.unit}
                         </td>
                       </tr>
@@ -217,7 +217,7 @@ export default function AdminCustodyPage() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-xs text-slate-500">
+            <p className="mt-3 text-xs text-ink-faint">
               {t("Differences are flagged for manual investigation. Approving deposits or withdrawals never auto-mutates custody.")} </p>
           </Card>
 
@@ -244,20 +244,20 @@ export default function AdminCustodyPage() {
             ) : (
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[800px] text-left text-sm">
-                  <thead className="text-slate-400">
+                  <thead className="text-ink-muted">
                     <tr><th className="p-2">{t("Date")}</th><th className="p-2">{t("Asset")}</th><th className="p-2">{t("Movement")}</th><th className="p-2">{t("Amount")}</th><th className="p-2">{t("Description")}</th><th className="p-2">{t("Reference")}</th><th className="p-2">{t("PDF")}</th></tr>
                   </thead>
                   <tbody>
                     {fund.slice(0, 100).map((f) => (
-                      <tr key={f.id} className="border-t border-slate-700">
-                        <td className="p-2 text-slate-300">{day(f.created_at)}</td>
+                      <tr key={f.id} className="border-t border-hairline">
+                        <td className="p-2 text-ink-soft">{day(f.created_at)}</td>
                         <td className="p-2">{f.asset_code}</td>
                         <td className="p-2">{f.movement_type.replaceAll('_', ' ')}</td>
-                        <td className={`p-2 tabular-nums ${f.direction === 'increase' ? 'text-green-400' : 'text-red-400'}`}>
+                        <td className={`p-2 tabular-nums ${f.direction === 'increase' ? 'text-status-success' : 'text-status-danger'}`}>
                           {f.direction === 'increase' ? '+' : '-'}{show(Number(f.amount), f.asset_code)}
                         </td>
-                        <td className="p-2 text-slate-400">{f.description || '-'}</td>
-                        <td className="p-2 text-slate-400">{f.reference || '-'}</td>
+                        <td className="p-2 text-ink-muted">{f.description || '-'}</td>
+                        <td className="p-2 text-ink-muted">{f.reference || '-'}</td>
                         <td className="p-2">
                           <Button variant="secondary" size="sm" onClick={() => movementPdf(f)}>
                             {t("PDF")}
@@ -270,7 +270,7 @@ export default function AdminCustodyPage() {
               </div>
             )}
           </Card>
-          <p className="mt-4 text-xs text-slate-500">{t("USD custody value reference:")} {usd(custody("USD"))} {t("USD.")}</p>
+          <p className="mt-4 text-xs text-ink-faint">{t("USD custody value reference:")} {usd(custody("USD"))} {t("USD.")}</p>
         </>
       )}
     </div>

@@ -116,7 +116,7 @@ export default function InvestorDepositPage() {
     <div className="mt-8">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-brand-gold">{t("Deposit Funds")}</h1>
-        <p className="text-slate-300">
+        <p className="text-ink-soft">
           {t("Submit a deposit request for admin approval.")} </p>
       </div>
 
@@ -170,7 +170,7 @@ export default function InvestorDepositPage() {
       ) : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[700px] text-left text-sm">
-            <thead className="text-slate-400">
+            <thead className="text-ink-muted">
               <tr>
                 <th className="p-2">{t("Date")}</th>
                 <th className="p-2">{t("Asset")}</th>
@@ -182,15 +182,15 @@ export default function InvestorDepositPage() {
             </thead>
             <tbody>
               {deposits.map((d) => (
-                <tr key={d.id} className="border-t border-slate-700">
-                  <td className="p-2 text-slate-300">{day(d.created_at)}</td>
+                <tr key={d.id} className="border-t border-hairline">
+                  <td className="p-2 text-ink-soft">{day(d.created_at)}</td>
                   <td className="p-2">{d.asset_code}</td>
                   <td className="p-2 tabular-nums">{show(Number(d.amount), d.asset_code)}</td>
-                  <td className="p-2 text-slate-300">{d.reference}</td>
+                  <td className="p-2 text-ink-soft">{d.reference}</td>
                   <td className="p-2">
                     <StatusBadge status={d.status} />
                   </td>
-                  <td className="p-2 text-slate-400">{d.admin_note || '-'}</td>
+                  <td className="p-2 text-ink-muted">{d.admin_note || '-'}</td>
                 </tr>
               ))}
             </tbody>

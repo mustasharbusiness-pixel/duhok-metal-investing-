@@ -11,7 +11,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   secondary:
     'border border-brand-gold-dark/40 text-brand-gold hover:bg-brand-surface-hover disabled:opacity-50',
   ghost:
-    'border border-slate-600 text-slate-200 hover:border-brand-gold-dark/60 hover:text-brand-gold disabled:opacity-50',
+    'border border-hairline-strong text-ink-soft hover:border-brand-gold-dark/60 hover:text-brand-gold disabled:opacity-50',
   danger:
     'border border-status-danger/40 text-status-danger hover:bg-status-danger-bg disabled:opacity-50',
 }

@@ -5,7 +5,8 @@
   --background: #ffffff;
   --foreground: #171717;
 
-  /* DMEX brand tokens. Change these two to retheme the whole app. */
+  /* DMEX brand tokens (dark theme, the app's default). Every component is built on these
+   *  tokens rather than raw Tailwind colors, so retheming happens here, not file-by-file. */
   --color-brand-gold: #d4b46a;
   --color-brand-gold-dark: #c5a45e;
   --color-brand-gold-hover: #dfc27e;
@@ -14,6 +15,16 @@
   --color-brand-surface: #10243b;
   --color-brand-surface-hover: #17314d;
   --color-brand-border: #c5a45e;
+
+  /* Neutral text/border tokens: replace literal text-white / text-slate-* / border-slate-* so
+   *  a theme switch re-colors every page without per-component edits. */
+  --color-ink: #ffffff;
+  --color-ink-soft: #cbd5e1;
+  --color-ink-muted: #94a3b8;
+  --color-ink-faint: #64748b;
+  --color-hairline-strong: #475569;
+  --color-hairline: #334155;
+  --color-hairline-soft: #1e293b;
 
   /* Status colors used by Badge / Banner for pending/approved/paid/etc. */
   --color-status-success: #34d399;
@@ -26,6 +37,39 @@
   --color-status-info-bg: #0c2d57;
   --color-status-neutral: #94a3b8;
   --color-status-neutral-bg: #1e293b;
+}
+
+/* Light theme: same token names, warm "ledger paper + ink" values instead of slate-on-navy.
+ *  The gold accent is deepened (not the pale dark-mode value) to stay AA-readable on a light
+ *  background. Toggled by setting data-theme="light" on <html> (see lib/theme.tsx). */
+[data-theme='light'] {
+  --color-brand-gold: #b8902f;
+  --color-brand-gold-dark: #a07d28;
+  --color-brand-gold-hover: #c29f42;
+
+  --color-brand-navy: #f3eedd;
+  --color-brand-surface: #fffdf8;
+  --color-brand-surface-hover: #ede4cc;
+  --color-brand-border: #b8902f;
+
+  --color-ink: #1b2a3d;
+  --color-ink-soft: #3d4b5c;
+  --color-ink-muted: #5b6b7c;
+  --color-ink-faint: #7c8792;
+  --color-hairline-strong: #c9b98a;
+  --color-hairline: #ddd0b0;
+  --color-hairline-soft: #ede4cc;
+
+  --color-status-success: #15803d;
+  --color-status-success-bg: #dcfce7;
+  --color-status-danger: #b91c1c;
+  --color-status-danger-bg: #fee2e2;
+  --color-status-warning: #92400e;
+  --color-status-warning-bg: #fef3c7;
+  --color-status-info: #1d4ed8;
+  --color-status-info-bg: #dbeafe;
+  --color-status-neutral: #5b6b7c;
+  --color-status-neutral-bg: #ede4cc;
 }
 
 @theme inline {
@@ -41,6 +85,14 @@
   --color-brand-surface: var(--color-brand-surface);
   --color-brand-surface-hover: var(--color-brand-surface-hover);
   --color-brand-border: var(--color-brand-border);
+
+  --color-ink: var(--color-ink);
+  --color-ink-soft: var(--color-ink-soft);
+  --color-ink-muted: var(--color-ink-muted);
+  --color-ink-faint: var(--color-ink-faint);
+  --color-hairline-strong: var(--color-hairline-strong);
+  --color-hairline: var(--color-hairline);
+  --color-hairline-soft: var(--color-hairline-soft);
 
   --color-status-success: var(--color-status-success);
   --color-status-success-bg: var(--color-status-success-bg);

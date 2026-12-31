@@ -7,13 +7,13 @@ import { useLanguage } from '@/lib/i18n'
 export function FullScreenLoading({ label }: { label?: string }) {
   const { t } = useLanguage()
   return (
-    <main className="flex min-h-screen items-center justify-center bg-brand-navy text-white">
+    <main className="flex min-h-screen items-center justify-center bg-brand-navy text-ink">
       <div className="flex flex-col items-center gap-4">
         <span
           aria-hidden="true"
           className="dmex-spinner h-8 w-8 rounded-full border-2 border-brand-gold border-t-transparent"
         />
-        <p className="text-sm text-slate-400">{label ?? t('Loading...')}</p>
+        <p className="text-sm text-ink-muted">{label ?? t('Loading...')}</p>
       </div>
     </main>
   )
@@ -25,7 +25,7 @@ export function FullScreenLoading({ label }: { label?: string }) {
 export function SectionLoading({ label }: { label?: string }) {
   const { t } = useLanguage()
   return (
-    <div className="flex items-center gap-3 p-10 text-sm text-slate-400">
+    <div className="flex items-center gap-3 p-10 text-sm text-ink-muted">
       <span
         aria-hidden="true"
         className="dmex-spinner h-5 w-5 rounded-full border-2 border-brand-gold border-t-transparent"
@@ -48,5 +48,5 @@ export function SkeletonRows({ rows = 4 }: { rows?: number }) {
 }
 
 export function EmptyState({ children }: { children: React.ReactNode }) {
-  return <p className="p-4 text-sm text-slate-400">{children}</p>
+  return <p className="p-4 text-sm text-ink-muted">{children}</p>
 }

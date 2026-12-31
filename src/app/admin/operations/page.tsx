@@ -57,8 +57,8 @@ import {
 } from './calculations'
 
 const panel = 'rounded-xl border border-brand-gold-dark/20 bg-brand-surface p-5'
-const field = 'w-full rounded-lg border border-slate-600 bg-brand-navy p-2.5 text-white text-sm'
-const label = 'block text-xs text-slate-400 mb-1'
+const field = 'w-full rounded-lg border border-hairline-strong bg-brand-navy p-2.5 text-ink text-sm'
+const label = 'block text-xs text-ink-muted mb-1'
 const btn = 'rounded-lg bg-brand-gold px-4 py-2.5 text-sm font-semibold text-brand-navy disabled:opacity-50 hover:bg-brand-gold-hover'
 const secondaryBtn = 'rounded-lg border border-brand-gold-dark/40 px-4 py-2.5 text-sm text-brand-gold disabled:opacity-50'
 
@@ -980,11 +980,11 @@ export default function AdminOperationsPage() {
   return (
     <div className="p-6 md:p-10">
         <h1 className="text-3xl font-bold text-brand-gold">{t("Operations")}</h1>
-        <p className="mt-2 text-slate-400">
-          {t("Two steps only:")} <strong className="text-slate-200">{t("Step 1")}</strong> {t("records the operation and its entry details (name, generated number, date, metal, quantity, local and broker entry prices, lot size, investors) and exports the entry PDF;")}{' '}
-          <strong className="text-slate-200">{t("Step 2")}</strong> {t("closes partially or entirely with full closing details, exact P&L, automatic investor profit posting and a PDF for every closing.")} </p>
-        {error && <p className="mt-5 rounded-lg bg-red-950/60 p-3 text-red-300">{error}</p>}
-        {message && <p className="mt-5 rounded-lg bg-emerald-950/50 p-3 text-emerald-300">{message}</p>}
+        <p className="mt-2 text-ink-muted">
+          {t("Two steps only:")} <strong className="text-ink-soft">{t("Step 1")}</strong> {t("records the operation and its entry details (name, generated number, date, metal, quantity, local and broker entry prices, lot size, investors) and exports the entry PDF;")}{' '}
+          <strong className="text-ink-soft">{t("Step 2")}</strong> {t("closes partially or entirely with full closing details, exact P&L, automatic investor profit posting and a PDF for every closing.")} </p>
+        {error && <p className="mt-5 rounded-lg bg-status-danger-bg p-3 text-status-danger">{error}</p>}
+        {message && <p className="mt-5 rounded-lg bg-status-success-bg p-3 text-status-success">{message}</p>}
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
           <button
@@ -1002,7 +1002,7 @@ export default function AdminOperationsPage() {
           <button
             type="button"
             onClick={() => setShowMoreTools((v) => !v)}
-            className="ml-auto rounded-lg border border-slate-600 px-4 py-2.5 text-sm text-slate-300"
+            className="ml-auto rounded-lg border border-hairline-strong px-4 py-2.5 text-sm text-ink-soft"
           >
             {showMoreTools ? 'Hide' : 'Show'} {t("more tools")} </button>
         </div>
@@ -1012,11 +1012,11 @@ export default function AdminOperationsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold text-brand-gold">{t("Step 1 — Record the operation & entry details")}</h2>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-ink-muted">
                   {t("Premium: sell local physical + buy broker long hedge. Discount: buy local physical + sell broker short hedge. Recording snapshots each active investor's eligible capital in this metal, locks the entry prices, and exports the entry PDF with the operation number, name, date, entry details and investor names.")} </p>
               </div>
               <div className="rounded-lg bg-brand-navy px-4 py-2 text-right text-xs">
-                <p className="text-slate-400">{t("Auto-generated on save")}</p>
+                <p className="text-ink-muted">{t("Auto-generated on save")}</p>
                 <p className="text-sm font-semibold text-brand-gold">#{nextOperationNumber} · {day(new Date())}</p>
               </div>
             </div>
@@ -1133,7 +1133,7 @@ export default function AdminOperationsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-ink-muted">
                   {legs.lotBasis === 'metric'
                     ? t("kg basis: 1.0 lot = 1 kg (1,000 g) for both gold and silver, min 0.001 lot = 0.001 kg = 1 g; broker price in USD/kg.")
                     : t("oz basis: XAG 0.01 lot = 50 oz (1.0 = 5,000 oz), XAU 0.01 lot = 1 oz (1.0 = 100 oz); broker price in USD/oz.")} </p>
@@ -1144,17 +1144,17 @@ export default function AdminOperationsPage() {
 
             <div className="mt-4 grid gap-2 rounded-lg bg-brand-navy p-3 text-xs sm:grid-cols-3">
               <div>
-                <span className="text-slate-400">{t("Broker hedge size")}</span>
+                <span className="text-ink-muted">{t("Broker hedge size")}</span>
                 <p className="text-sm font-semibold tabular-nums">
                   {num(legs.brokerLots)} {t("lots (")}{wizardHedgeUnits.toLocaleString('en-US')} {wizardMeta.hedgeUnit}{t(")")} </p>
               </div>
               <div>
-                <span className="text-slate-400">{t("Equivalent metal weight")}</span>
+                <span className="text-ink-muted">{t("Equivalent metal weight")}</span>
                 <p className="text-sm font-semibold tabular-nums">{wizardEquivKg} {t("kg")} ({r2(toOunces(wizardHedgeUnits, wizardMeta.hedgeUnit))} {t("oz")})</p>
               </div>
               <div>
-                <span className="text-slate-400">{t("What gets recorded")}</span>
-                <p className="text-sm font-semibold text-emerald-400">{t("Entry locked + investor snapshot + entry PDF")}</p>
+                <span className="text-ink-muted">{t("What gets recorded")}</span>
+                <p className="text-sm font-semibold text-status-success">{t("Entry locked + investor snapshot + entry PDF")}</p>
               </div>
             </div>
           </section>
@@ -1165,7 +1165,7 @@ export default function AdminOperationsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold text-brand-gold">{t("Continue with an existing operation")}</h2>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-ink-muted">
                   {t("Active operations are shown here. Closed operations stay in the archive (use the filter to find and open them).")} </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs">
@@ -1193,7 +1193,7 @@ export default function AdminOperationsPage() {
               {filteredOperations.map((o) => (
                 <div
                   key={o.id}
-                  className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-brand-gold bg-brand-surface-hover' : 'border-slate-700 bg-brand-navy'}`}
+                  className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-brand-gold bg-brand-surface-hover' : 'border-hairline bg-brand-navy'}`}
                 >
                   <button
                     type="button"
@@ -1205,11 +1205,11 @@ export default function AdminOperationsPage() {
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-slate-700 text-slate-200' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-status-neutral-bg text-status-neutral' : 'bg-status-success-bg text-status-success'}`}>
                         {o.status}
                       </span>
                     </div>
-                    <span className="mt-1 block text-sm text-slate-400">
+                    <span className="mt-1 block text-sm text-ink-muted">
                       {o.asset_code} &middot; {strategyLabel(o.operation_type, t)} &middot; {day(o.created_at)}
                     </span>
                   </button>
@@ -1222,7 +1222,7 @@ export default function AdminOperationsPage() {
                 </div>
               ))}
               {!filteredOperations.length && (
-                <p className="text-slate-400">
+                <p className="text-ink-muted">
                   {opQuery.trim() ? t("No operations match this search/filter.") : opStatusFilter === 'closed' ? t("No closed operations in the archive yet.") : t("No active operations — record a new one in Step 1, or open the archive.")}
                 </p>
               )}
@@ -1233,7 +1233,7 @@ export default function AdminOperationsPage() {
         {wizardStep === 2 && !selected && (
           <section className={`${panel} mt-5`}>
             <h2 className="text-xl font-semibold text-brand-gold">{t("No operation selected")}</h2>
-            <p className="mt-2 text-sm text-slate-400">{t("Record a new operation in Step 1, or pick one (search and filter work, including the archive).")}</p>
+            <p className="mt-2 text-sm text-ink-muted">{t("Record a new operation in Step 1, or pick one (search and filter work, including the archive).")}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button type="button" className={btn} onClick={() => setWizardStep(1)}>{t("Go to Step 1")}</button>
               {(['active', 'closed', 'all'] as const).map((f) => (
@@ -1251,28 +1251,28 @@ export default function AdminOperationsPage() {
                   key={o.id}
                   type="button"
                   onClick={() => selectOperation(o)}
-                  className="rounded-lg border border-slate-700 bg-brand-navy p-4 text-left"
+                  className="rounded-lg border border-hairline bg-brand-navy p-4 text-left"
                 >
                   <div className="flex items-center gap-2">
                     <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-slate-700 text-slate-200' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${o.status === 'closed' ? 'bg-status-neutral-bg text-status-neutral' : 'bg-status-success-bg text-status-success'}`}>
                       {o.status}
                     </span>
                   </div>
-                  <span className="mt-1 block text-sm text-slate-400">{o.asset_code} &middot; {strategyLabel(o.operation_type, t)} &middot; {day(o.created_at)}</span>
+                  <span className="mt-1 block text-sm text-ink-muted">{o.asset_code} &middot; {strategyLabel(o.operation_type, t)} &middot; {day(o.created_at)}</span>
                 </button>
               ))}
-              {!filteredOperations.length && <p className="text-slate-400">{t("No operations match this search/filter.")}</p>}
+              {!filteredOperations.length && <p className="text-ink-muted">{t("No operations match this search/filter.")}</p>}
             </div>
           </section>
         )}
 
         {wizardStep === 2 && selected && (
           <section className={`${panel} mt-5 space-y-5`}>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-700 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
               <div>
                 <h2 className="text-2xl font-semibold">{selected.title}</h2>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-ink-muted">
                   #{selected.operation_number} {t("· Created")} {day(selected.created_at)} &middot; {selected.asset_code} &middot;{' '}
                   <span className="text-brand-gold">{strategyLabel(selected.operation_type, t)}</span>
                 </p>
@@ -1286,44 +1286,44 @@ export default function AdminOperationsPage() {
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-sm">
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Eligible capital")}</p>
+                <p className="text-ink-muted">{t("Eligible capital")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{Number(selected.total_eligible_balance).toLocaleString()} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Closed quantity")}</p>
+                <p className="text-ink-muted">{t("Closed quantity")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{closedKg.toLocaleString('en-US')} / {baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Remaining quantity")}</p>
+                <p className="text-ink-muted">{t("Remaining quantity")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums text-brand-gold">{remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Extra expenses")}</p>
+                <p className="text-ink-muted">{t("Extra expenses")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{usd(selected.total_expenses_usd)} {"USD"}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Gross (after commissions)")}</p>
+                <p className="text-ink-muted">{t("Gross (after commissions)")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{selected.gross_result_usd == null ? '-' : usd(selected.gross_result_usd)} {"USD"}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Net result (after expenses)")}</p>
-                <p className={`mt-1 text-lg font-semibold tabular-nums ${(selected.net_result_usd ?? 0) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                <p className="text-ink-muted">{t("Net result (after expenses)")}</p>
+                <p className={`mt-1 text-lg font-semibold tabular-nums ${(selected.net_result_usd ?? 0) >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
                   {selected.net_result_usd == null ? '-' : usd(selected.net_result_usd)} {"USD"} </p>
               </div>
             </div>
 
             {snapshots.length === 0 && ['active', 'closing'].includes(selected.status) && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="rounded-lg border border-status-warning/40 bg-status-warning-bg p-3 text-xs text-status-warning">
                 {t("No investor capital was captured in the start snapshot for this operation. Add investors and approve a deposit in")} <strong>{selected.asset_code}</strong> {t("capital first, then record a new operation in Step 1 so profit can be divided.")} </div>
             )}
 
             {!['active', 'closing'].includes(selected.status) && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="rounded-lg border border-status-warning/40 bg-status-warning-bg p-3 text-xs text-status-warning">
                 {t("This operation is")} <strong>{selected.status}</strong>{t(". Use \"Show more tools\" to start it or edit its Step 1 entry.")} </div>
             )}
 
             {entrySaved && (
-              <div className="rounded-lg bg-brand-navy p-3 text-xs text-slate-300">
+              <div className="rounded-lg bg-brand-navy p-3 text-xs text-ink-soft">
                 <span className="text-brand-gold">{t("Step 1 entry (locked):")}</span>{' '}
                 {isPremium ? t("local sell") : t("local buy")} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
                 {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {brokerPriceUnitOf(selected.asset_code, selected.trade_legs)},{' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots (")}{r2(baseLots * unitsPerLotOf(selected.asset_code, selected.trade_legs)).toLocaleString('en-US')} {hedgeUnitOf(selected.asset_code, selected.trade_legs)}{t(")")} </div>
@@ -1334,10 +1334,10 @@ export default function AdminOperationsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-brand-gold">{t("Step 2 — Partial or full closing")}</h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       {t("Record each partial closing or close the entire remaining position. Closed quantity and lots are deducted automatically; net P&L is divided among the investors and posted immediately, with a PDF for every closing.")} </p>
                   </div>
-                  <div className="text-right text-xs tabular-nums text-slate-300">
+                  <div className="text-right text-xs tabular-nums text-ink-soft">
                     <p>{t("Closed:")} {closedKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {closedLots} {t("lots")}</p>
                     <p>{t("Remaining:")} {remainingKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {remainingLots} {t("lots")}</p>
                   </div>
@@ -1434,10 +1434,10 @@ export default function AdminOperationsPage() {
             {partials.length > 0 && (
               <div>
                 <h3 className="font-semibold text-brand-gold">{t("Closing records (")}{partials.length})</h3>
-                <p className="mt-1 text-xs text-slate-400">{t("Each closing's net P&L share was posted to investors; open its PDF for the full breakdown and per-investor shares.")}</p>
+                <p className="mt-1 text-xs text-ink-muted">{t("Each closing's net P&L share was posted to investors; open its PDF for the full breakdown and per-investor shares.")}</p>
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full min-w-[820px] text-left text-sm">
-                    <thead className="text-slate-400">
+                    <thead className="text-ink-muted">
                       <tr>
                         {trancheColumns(isBank, selected.asset_code, basisOf(selected.trade_legs || selected.bank_hedging_details), t).map((c) => <th key={c} className="p-2">{c}</th>)}
                         <th className="p-2">{t("PDF")}</th>
@@ -1447,9 +1447,9 @@ export default function AdminOperationsPage() {
                       {partials.map((p) => {
                         const netIndex = isBank ? 6 : 7
                         return (
-                          <tr key={p.id} className="border-t border-slate-700">
+                          <tr key={p.id} className="border-t border-hairline">
                             {trancheRow(p, isBank, selected.asset_code, t).map((cell, i) => (
-                              <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-green-400' : 'tabular-nums text-red-400') : i === netIndex + 1 ? 'text-slate-400' : 'tabular-nums'}`}>
+                              <td key={i} className={`p-2 ${i === netIndex ? (p.net_after_commissions_usd >= 0 ? 'tabular-nums text-status-success' : 'tabular-nums text-status-danger') : i === netIndex + 1 ? 'text-ink-muted' : 'tabular-nums'}`}>
                                 {cell}
                               </td>
                             ))}
@@ -1469,7 +1469,7 @@ export default function AdminOperationsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 p-4">
                 <div>
                   <h3 className="font-semibold text-brand-gold">{t("Finish operation")}</h3>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {t("Marks the operation closed and captures any extra expenses added after the last closing (investor shares were already posted at each closing).")} </p>
                 </div>
                 <button className={btn} disabled={busy} onClick={closeOperation}>
@@ -1483,7 +1483,7 @@ export default function AdminOperationsPage() {
           <>
             <section className={`${panel} mt-6`}>
               <h2 className="text-xl font-semibold text-brand-gold">{t("Other operation types & draft creation")}</h2>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-ink-muted">
                 {t("For bank hedging (two brokers, global swap), jewelry manufacture, or creating a draft before Step 1. Premium / Discount operations are recorded directly in Step 1 above.")} </p>
               <form onSubmit={createOperation} className="mt-4 grid gap-3 md:grid-cols-2">
                 <input className={field} placeholder={t("Operation title")} value={title} onChange={(e) => setTitle(e.target.value)} required />
@@ -1508,7 +1508,7 @@ export default function AdminOperationsPage() {
                 <input className={field} placeholder={t("Valuation basis")} value={valuationBasis} onChange={(e) => setValuationBasis(e.target.value)} />
                 <button className={`${btn} md:col-span-2`} disabled={busy || !activeAssets.length}>Create draft</button>
               </form>
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-ink-faint">
                 {t("Starting an operation snapshots eligible capital of active investors in the selected asset. Later deposits do not join that operation.")} </p>
             </section>
 
@@ -1518,11 +1518,11 @@ export default function AdminOperationsPage() {
                 {operations.map((o) => (
                   <div
                     key={o.id}
-                    className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-brand-gold bg-brand-surface-hover' : 'border-slate-700 bg-brand-navy'}`}
+                    className={`flex items-start justify-between gap-3 rounded-lg border p-4 ${selectedId === o.id ? 'border-brand-gold bg-brand-surface-hover' : 'border-hairline bg-brand-navy'}`}
                   >
                     <button type="button" onClick={() => selectOperation(o)} className="min-w-0 flex-1 text-left">
                       <span className="font-semibold">#{o.operation_number} - {o.title}</span>
-                      <span className="mt-1 block text-sm text-slate-400">
+                      <span className="mt-1 block text-sm text-ink-muted">
                         {o.asset_code} &middot; {o.operation_type.replaceAll('_', ' ')} &middot; {o.status}
                       </span>
                     </button>
@@ -1534,16 +1534,16 @@ export default function AdminOperationsPage() {
                       {t("PDF")} </button>
                   </div>
                 ))}
-                {!operations.length && <p className="text-slate-400">{t("No operations created yet.")}</p>}
+                {!operations.length && <p className="text-ink-muted">{t("No operations created yet.")}</p>}
               </div>
             </section>
 
             {selected && (
           <section className={`${panel} mt-6 space-y-6`}>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-700 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
               <div>
                 <h2 className="text-2xl font-semibold">{selected.title}</h2>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-ink-muted">
                   #{selected.operation_number} &middot; {selected.asset_code} {Number(selected.quantity_used).toLocaleString()} &middot;
                   {' '}{t("valuation")} {usd(selected.valuation_price_usd)} {t("USD/unit ·")}{' '}
                   <span className="text-brand-gold">{strategyLabel(selected.operation_type, t)}</span>
@@ -1565,48 +1565,48 @@ export default function AdminOperationsPage() {
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-sm">
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Eligible capital")}</p>
+                <p className="text-ink-muted">{t("Eligible capital")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{Number(selected.total_eligible_balance).toLocaleString()} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Closed quantity")}</p>
+                <p className="text-ink-muted">{t("Closed quantity")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{closedKg} / {baseKg} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Remaining quantity")}</p>
+                <p className="text-ink-muted">{t("Remaining quantity")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums text-brand-gold">{remainingKg} {qtyUnit(selected.asset_code)}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Extra expenses")}</p>
+                <p className="text-ink-muted">{t("Extra expenses")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{usd(selected.total_expenses_usd)} {"USD"}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Gross (after commissions)")}</p>
+                <p className="text-ink-muted">{t("Gross (after commissions)")}</p>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{selected.gross_result_usd == null ? '-' : usd(selected.gross_result_usd)} {"USD"}</p>
               </div>
               <div className="rounded-lg bg-brand-navy p-3">
-                <p className="text-slate-400">{t("Net result (after expenses)")}</p>
-                <p className={`mt-1 text-lg font-semibold tabular-nums ${(selected.net_result_usd ?? 0) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                <p className="text-ink-muted">{t("Net result (after expenses)")}</p>
+                <p className={`mt-1 text-lg font-semibold tabular-nums ${(selected.net_result_usd ?? 0) >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
                   {selected.net_result_usd == null ? '-' : usd(selected.net_result_usd)} {"USD"} </p>
               </div>
             </div>
 
             {snapshots.length === 0 && ['active', 'closing'].includes(selected.status) && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="rounded-lg border border-status-warning/40 bg-status-warning-bg p-3 text-xs text-status-warning">
                 {t("No investor capital was captured in the start snapshot for this operation. Add investors and approve a deposit in")} <strong>{selected.asset_code}</strong> {t("capital first, then start a new operation so profit can be allocated at closing.")} </div>
             )}
 
             {editable && !isBank && !isJewelry && (
-              <div className="rounded-lg border border-slate-700 p-4">
+              <div className="rounded-lg border border-hairline p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-brand-gold">
                       {t("Step 1 — Entry data (")}{isPremium ? t("Premium: sell local physical, buy broker hedge") : t("Discount: buy local physical, sell broker hedge")})
                     </h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       {t("Record the local")} {isPremium ? 'sell' : 'buy'} {t("entry price, broker")} {isPremium ? 'buy' : 'sell'} {t("entry price, asset quantity and broker lot size when the position opens. Saving exports an entry record PDF with the operation number, name, date and participating investors; closing prices, commissions and profit shares are exported with each partial or full closing below.")} </p>
                   </div>
-                  {entryLocked && <span className="rounded border border-amber-500/40 px-2 py-1 text-xs text-amber-300">{t("Entry locked (closings recorded)")}</span>}
+                  {entryLocked && <span className="rounded border border-status-warning/40 px-2 py-1 text-xs text-status-warning">{t("Entry locked (closings recorded)")}</span>}
                 </div>
                 <form onSubmit={saveTradeLegs} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div>
@@ -1643,16 +1643,16 @@ export default function AdminOperationsPage() {
                 </form>
                 <div className="mt-3 grid gap-2 rounded-lg bg-brand-navy p-3 text-xs sm:grid-cols-3">
                   <div>
-                    <span className="text-slate-400">{t("Broker hedge size")}</span>
+                    <span className="text-ink-muted">{t("Broker hedge size")}</span>
                     <p className="text-sm font-semibold tabular-nums">{num(legs.brokerLots)} {t("lots (")}{entryHedgeUnits.toLocaleString('en-US')} {formMeta.hedgeUnit}{t(")")}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">{t("Equivalent weight")}</span>
+                    <span className="text-ink-muted">{t("Equivalent weight")}</span>
                     <p className="text-sm font-semibold tabular-nums">{entryEquivKg} {t("kg")} ({r2(toOunces(entryHedgeUnits, formMeta.hedgeUnit))} {t("oz")})</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">{t("Entry status")}</span>
-                    <p className={`text-sm font-semibold ${entrySaved ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    <span className="text-ink-muted">{t("Entry status")}</span>
+                    <p className={`text-sm font-semibold ${entrySaved ? 'text-status-success' : 'text-status-warning'}`}>
                       {entrySaved ? t("Saved — ready for closing") : t("Not saved yet")}
                     </p>
                   </div>
@@ -1661,11 +1661,11 @@ export default function AdminOperationsPage() {
             )}
 
             {editable && isBank && (
-              <div className="rounded-lg border border-slate-700 p-4">
+              <div className="rounded-lg border border-hairline p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-brand-gold">{t("Bank hedging calculation — two brokers, global swap")}</h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       {t("Broker A gives free swap (no swap applied); Broker B gives/pays the swap globally regardless of whether the position is long or short. Capital used is recorded for reference; net profit = buy/sell profit + global swap - commissions.")} </p>
                   </div>
                 </div>
@@ -1720,26 +1720,26 @@ export default function AdminOperationsPage() {
                 </form>
                 <div className="mt-3 grid gap-2 rounded-lg bg-brand-navy p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <span className="text-slate-400">{t("Hedge size")}</span>
+                    <span className="text-ink-muted">{t("Hedge size")}</span>
                     <p className="text-sm font-semibold tabular-nums">{bankPreview.hedgeUnits.toLocaleString('en-US')} {bankPreview.hedgeUnit} ({bankPreview.ounces} {t("oz")})</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">{t("Buy/sell + global swap")}</span>
+                    <span className="text-ink-muted">{t("Buy/sell + global swap")}</span>
                     <p className="text-sm font-semibold tabular-nums">{usd(bankPreview.beforeCommissions)} {"USD"}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">{t("Commissions")}</span>
+                    <span className="text-ink-muted">{t("Commissions")}</span>
                     <p className="text-sm font-semibold tabular-nums">{usd(bankPreview.commissions)} {"USD"}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">{t("Net profit (before extra expenses)")}</span>
-                    <p className={`text-sm font-semibold tabular-nums ${bankPreview.netProfit - Number(selected.total_expenses_usd) >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    <span className="text-ink-muted">{t("Net profit (before extra expenses)")}</span>
+                    <p className={`text-sm font-semibold tabular-nums ${bankPreview.netProfit - Number(selected.total_expenses_usd) >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
                       {usd(bankPreview.netProfit - Number(selected.total_expenses_usd))} {"USD"} </p>
                   </div>
                 </div>
                 {selected.bank_hedging_details?.netProfitUsd != null && (
-                  <p className="mt-2 text-xs text-slate-400">
-                    {t("Saved: free-swap broker")} <span className="text-white">{String(selected.bank_hedging_details.freeSwapBroker || '-')}</span>{t(", swap broker")} <span className="text-white">{String(selected.bank_hedging_details.swapBroker || '-')}</span>{t(", buy/sell")} {usd(Number(selected.bank_hedging_details.buySellProfitUsd ?? 0))} {t("+ swap")} {usd(Number(selected.bank_hedging_details.swapUsd ?? 0))} {t("- commissions")} {usd(Number(selected.bank_hedging_details.totalCommissionsUsd ?? 0))} =
+                  <p className="mt-2 text-xs text-ink-muted">
+                    {t("Saved: free-swap broker")} <span className="text-ink">{String(selected.bank_hedging_details.freeSwapBroker || '-')}</span>{t(", swap broker")} <span className="text-ink">{String(selected.bank_hedging_details.swapBroker || '-')}</span>{t(", buy/sell")} {usd(Number(selected.bank_hedging_details.buySellProfitUsd ?? 0))} {t("+ swap")} {usd(Number(selected.bank_hedging_details.swapUsd ?? 0))} {t("- commissions")} {usd(Number(selected.bank_hedging_details.totalCommissionsUsd ?? 0))} =
                     <span className="text-brand-gold"> {usd(Number(selected.bank_hedging_details.netProfitUsd))} {t("USD net profit")}</span>
                     {' '}{t("(capital used")} {usd(Number(selected.bank_hedging_details.capitalUsedUsd ?? 0))} {t("USD,")}{' '}
                     {(selected.bank_hedging_details.hedgeUnits != null ? Number(selected.bank_hedging_details.hedgeUnits) : Number(selected.bank_hedging_details.hedgeOunces ?? 0)).toLocaleString('en-US')} {hedgeUnitOf(activeAssetCode, selected.bank_hedging_details)}{t(")")} </p>
@@ -1753,25 +1753,25 @@ export default function AdminOperationsPage() {
                   <div>
                     <h3 className="font-semibold text-brand-gold">
                       {t("Step 2 — Closing tranches (up to 20)")} </h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       {isBank
                         ? t("Each bank hedging tranche records its own closed lots, capital used, buy/sell profit, global swap and commissions, and exports a PDF.")
                         : t("Enter the closing prices, closed quantity/lots and commissions. Saved entry prices are used automatically; closed quantity is deducted from the remaining operation quantity, P&L is divided and posted to each investor, and a PDF report is exported for every closing.")}
                     </p>
                   </div>
-                  <div className="text-right text-xs tabular-nums text-slate-300">
+                  <div className="text-right text-xs tabular-nums text-ink-soft">
                     <p>{t("Closed:")} {isBank ? `${closedLots} lots` : `${closedKg.toLocaleString('en-US')} ${qtyUnit(selected.asset_code)} / ${closedLots} lots`}</p>
                     <p>{t("Remaining:")} {isBank ? `${remainingLots} lots` : `${remainingKg.toLocaleString('en-US')} ${qtyUnit(selected.asset_code)} / ${remainingLots} lots`}</p>
                   </div>
                 </div>
                 {!isBank && entrySaved && (
-                  <div className="mt-3 rounded-lg bg-brand-navy p-3 text-xs text-slate-300">
+                  <div className="mt-3 rounded-lg bg-brand-navy p-3 text-xs text-ink-soft">
                     <span className="text-brand-gold">{t("Saved entry:")}</span>{' '}
                     {isPremium ? t("local sell") : t("local buy")} {usd(Number(selected.trade_legs?.localEntryPriceUsdPerKg ?? 0))} {priceUnit(selected.asset_code)},
                     {' '}{isPremium ? t("broker buy") : t("broker sell")} {usd(Number(selected.trade_legs?.brokerEntryPriceUsdPerOz ?? 0))} {brokerPriceUnitOf(selected.asset_code, selected.trade_legs)},{' '}{baseKg.toLocaleString('en-US')} {qtyUnit(selected.asset_code)} / {baseLots} {t("lots (")}{r2(baseLots * unitsPerLotOf(selected.asset_code, selected.trade_legs)).toLocaleString('en-US')} {hedgeUnitOf(selected.asset_code, selected.trade_legs)}{t(")")} </div>
                 )}
                 {!isBank && !entrySaved && (
-                  <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  <div className="mt-3 rounded-lg border border-status-warning/40 bg-status-warning-bg p-3 text-xs text-status-warning">
                     {t("Step 1 entry data is not saved yet. Click")} <strong>{t("Save entry data")}</strong> {t("in Step 1 above to unlock recording closings. The live calculation below previews results using the entry values currently typed in Step 1.")} </div>
                 )}
                 {isBank ? (
@@ -1853,16 +1853,16 @@ export default function AdminOperationsPage() {
                 {isBank ? (
                   <div className="mt-3 grid gap-2 rounded-lg bg-brand-navy p-3 text-xs sm:grid-cols-3">
                     <div>
-                      <span className="text-slate-400">{t("Hedge size")}</span>
+                      <span className="text-ink-muted">{t("Hedge size")}</span>
                       <p className="text-sm font-semibold tabular-nums">{bankTranchePreview.hedgeUnits.toLocaleString('en-US')} {bankTranchePreview.hedgeUnit} ({bankTranchePreview.ounces} {t("oz")})</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">{t("Buy/sell + global swap - commissions")}</span>
+                      <span className="text-ink-muted">{t("Buy/sell + global swap - commissions")}</span>
                       <p className="text-sm font-semibold tabular-nums">{usd(bankTranchePreview.beforeCommissions)} - {usd(bankTranchePreview.commissions)}</p>
                     </div>
                     <div>
-                      <span className="text-slate-400">{t("Tranche net profit")}</span>
-                      <p className={`text-sm font-semibold tabular-nums ${bankTranchePreview.netProfit >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      <span className="text-ink-muted">{t("Tranche net profit")}</span>
+                      <p className={`text-sm font-semibold tabular-nums ${bankTranchePreview.netProfit >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
                         {usd(bankTranchePreview.netProfit)} {"USD"} </p>
                     </div>
                   </div>
@@ -1886,7 +1886,7 @@ export default function AdminOperationsPage() {
             )}
 
             {editable && (
-              <div className="rounded-lg border border-slate-700 p-4">
+              <div className="rounded-lg border border-hairline p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold text-brand-gold">{t("Extra expenses (broker / office / other costs)")}</h3>
                   <div className="flex flex-wrap gap-2 text-xs">
@@ -1895,7 +1895,7 @@ export default function AdminOperationsPage() {
                         key={preset}
                         type="button"
                         onClick={() => setExpDesc(preset)}
-                        className="rounded border border-slate-600 px-2 py-1 text-slate-300"
+                        className="rounded border border-hairline-strong px-2 py-1 text-ink-soft"
                       >
                         + {preset}
                       </button>
@@ -1911,10 +1911,10 @@ export default function AdminOperationsPage() {
                   <input className={field} type="number" step="any" min="0" placeholder={t("USD valuation")} value={expUsd} onChange={(e) => setExpUsd(e.target.value)} required />
                   <button className={btn} disabled={busy}>{t("Add expense")}</button>
                 </form>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-ink-faint">
                   {t("These USD valuations are deducted from the gross result at close, on top of the trade-leg / tranche commissions.")} </p>
                 {expenses.length > 0 && (
-                  <ul className="mt-3 divide-y divide-slate-700 text-sm">
+                  <ul className="mt-3 divide-y divide-hairline text-sm">
                     {expenses.map((x) => (
                       <li key={x.id} className="flex justify-between py-2">
                         <span>{x.description} ({x.amount} {x.asset_code})</span>
@@ -1927,7 +1927,7 @@ export default function AdminOperationsPage() {
             )}
 
             {editable && selected.operation_type === 'jewelry_manufacture' && (
-              <div className="rounded-lg border border-slate-700 p-4">
+              <div className="rounded-lg border border-hairline p-4">
                 <h3 className="font-semibold text-brand-gold">{t("Jewelry manufacture details")}</h3>
                 <form onSubmit={saveJewelry} className="mt-3 grid gap-2 sm:grid-cols-2 text-sm">
                   <select className={field} value={jewelry.metalAsset} onChange={(e) => setJewelry({ ...jewelry, metalAsset: e.target.value })}>
@@ -1957,7 +1957,7 @@ export default function AdminOperationsPage() {
             {['active', 'closing'].includes(selected.status) && (
               <div className="rounded-lg border border-amber-500/30 p-4">
                 <h3 className="font-semibold text-brand-gold">{t("Close operation")}</h3>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-ink-muted">
                   {t("Leave gross blank to sum the recorded partial/full closing results (or bank hedging / jewelry result). Extra expenses are deducted automatically to produce the net USD distributed to investors.")} </p>
                 <div className="mt-3 flex flex-wrap gap-3">
                   <input
@@ -1978,12 +1978,12 @@ export default function AdminOperationsPage() {
               <div>
                 <h3 className="font-semibold text-brand-gold">{t("Start balance snapshots (")}{snapshots.length})</h3>
                 <table className="mt-2 w-full text-left text-sm">
-                  <thead className="text-slate-400">
+                  <thead className="text-ink-muted">
                     <tr><th className="p-2">{t("Investor")}</th><th className="p-2">{t("Eligible balance")}</th><th className="p-2">{t("Price USD")}</th><th className="p-2">{t("Eligible value")}</th></tr>
                   </thead>
                   <tbody>
                     {snapshots.map((s) => (
-                      <tr key={s.id} className="border-t border-slate-700">
+                      <tr key={s.id} className="border-t border-hairline">
                         <td className="p-2">{s.profiles?.[0]?.full_name || s.profiles?.[0]?.email || s.investor_id}</td>
                         <td className="p-2 tabular-nums">{Number(s.eligible_balance).toLocaleString()} {s.asset_code}</td>
                         <td className="p-2 tabular-nums">{usd(s.valuation_price_usd)}</td>
@@ -2003,24 +2003,24 @@ export default function AdminOperationsPage() {
                     <button className={btn} disabled={busy} onClick={approveProfits}>
                       {t("Post allocations to investor accounts")} </button>
                   )}
-                  {selected.profit_posted && <span className="text-sm text-emerald-400">{t("Posted")}</span>}
+                  {selected.profit_posted && <span className="text-sm text-status-success">{t("Posted")}</span>}
                 </div>
                 <table className="mt-3 w-full text-left text-sm">
-                  <thead className="text-slate-400">
+                  <thead className="text-ink-muted">
                     <tr><th className="p-2">{t("Investor")}</th><th className="p-2">{t("Eligible")}</th><th className="p-2">{t("Profit / loss USD")}</th><th className="p-2">{t("Status")}</th></tr>
                   </thead>
                   <tbody>
                     {allocations.map((a) => (
-                      <tr key={a.id} className="border-t border-slate-700">
+                      <tr key={a.id} className="border-t border-hairline">
                         <td className="p-2">{a.profiles?.[0]?.full_name || a.profiles?.[0]?.email || a.investor_id}</td>
                         <td className="p-2 tabular-nums">{a.eligible_balance} {a.eligible_asset_code}</td>
-                        <td className={`p-2 tabular-nums ${a.profit_usd >= 0 ? 'text-green-400' : 'text-red-400'}`}>{usd(a.profit_usd)}</td>
+                        <td className={`p-2 tabular-nums ${a.profit_usd >= 0 ? 'text-status-success' : 'text-status-danger'}`}>{usd(a.profit_usd)}</td>
                         <td className="p-2 capitalize">{a.status}{a.posted_at ? ` (${day(a.posted_at)})` : ''}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {!allocations.length && <p className="mt-2 text-sm text-slate-400">{t("No allocation rows.")}</p>}
+                {!allocations.length && <p className="mt-2 text-sm text-ink-muted">{t("No allocation rows.")}</p>}
               </div>
             )}
           </section>

@@ -291,7 +291,7 @@ export default function AdminDashboard() {
 
           <h2 className="text-3xl font-bold">{t("Admin Dashboard")}</h2>
 
-          <p className="mt-2 text-slate-400">
+          <p className="mt-2 text-ink-muted">
             {t("Manage investors, assets, operations and withdrawals.")} </p>
         </div>
 
@@ -320,13 +320,13 @@ export default function AdminDashboard() {
             <p className="mt-2 text-4xl font-bold tabular-nums text-brand-gold">
               ${usd(totalUsdValue)}
             </p>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-ink-muted">
               {t("Investor holdings valued at the USD price rates for")} {rateDate} {t("(capital + profit across all asset types).")} </p>
           </div>
 
           <div className="flex flex-wrap items-end gap-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">{t("Price rate date")}</label>
+              <label className="mb-1 block text-xs text-ink-muted">{t("Price rate date")}</label>
               <Input
                 type="date"
                 value={rateDate}
@@ -354,7 +354,7 @@ export default function AdminDashboard() {
 
         {savedDates.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-400">{t("Saved rate days:")}</span>
+            <span className="text-ink-muted">{t("Saved rate days:")}</span>
             {savedDates.slice(0, 12).map((d) => (
               <button
                 key={d}
@@ -367,7 +367,7 @@ export default function AdminDashboard() {
                 className={`rounded-full border px-2.5 py-1 tabular-nums transition ${
                   d === rateDate
                     ? 'border-brand-gold bg-brand-surface-hover text-brand-gold'
-                    : 'border-slate-700 text-slate-300 hover:border-brand-gold-dark/50'
+                    : 'border-hairline text-ink-soft hover:border-brand-gold-dark/50'
                 }`}
               >
                 {d}
@@ -378,7 +378,7 @@ export default function AdminDashboard() {
 
         <div className="mt-5 overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-400">
+            <thead className="border-b border-hairline text-xs uppercase tracking-wide text-ink-muted">
               <tr>
                 <th className="p-2">{t("Asset")}</th>
                 <th className="p-2 text-right">{t("Total quantity")}</th>
@@ -390,39 +390,39 @@ export default function AdminDashboard() {
             </thead>
             <tbody>
               {valuationRows.map((row) => (
-                <tr key={row.code} className="border-b border-slate-800/80">
+                <tr key={row.code} className="border-b border-hairline-soft/80">
                   <td className="p-2">
                     <span className="font-semibold text-brand-gold">{row.code}</span>
-                    <span className="ml-2 text-slate-400">{row.name}</span>
+                    <span className="ml-2 text-ink-muted">{row.name}</span>
                   </td>
                   <td className="p-2 text-right tabular-nums">
                     {show(row.quantity, row.code)} {row.unit}
                   </td>
-                  <td className="p-2 text-right tabular-nums text-slate-300">
+                  <td className="p-2 text-right tabular-nums text-ink-soft">
                     {show(row.capital, row.code)}
                   </td>
-                  <td className="p-2 text-right tabular-nums text-slate-300">
+                  <td className="p-2 text-right tabular-nums text-ink-soft">
                     {show(row.profit, row.code)}
                   </td>
-                  <td className="p-2 text-right tabular-nums text-slate-300">
+                  <td className="p-2 text-right tabular-nums text-ink-soft">
                     ${usd(row.rate)} / {row.unit}
                     {!row.exactRate && row.rateFrom && (
-                      <span className="ml-1 text-[10px] text-amber-300" title={t(`Carried from ${row.rateFrom}`)}>
+                      <span className="ml-1 text-[10px] text-status-warning" title={t(`Carried from ${row.rateFrom}`)}>
                         ({row.rateFrom})
                       </span>
                     )}
                     {!row.exactRate && !row.rateFrom && row.code !== "USD" && (
-                      <span className="ml-1 text-[10px] text-amber-300">{t("no rate")}</span>
+                      <span className="ml-1 text-[10px] text-status-warning">{t("no rate")}</span>
                     )}
                   </td>
-                  <td className="p-2 text-right font-semibold tabular-nums text-emerald-400">
+                  <td className="p-2 text-right font-semibold tabular-nums text-status-success">
                     ${usd(row.valueUsd)}
                   </td>
                 </tr>
               ))}
               {!valuationRows.length && (
                 <tr>
-                  <td colSpan={6} className="p-3 text-slate-400">
+                  <td colSpan={6} className="p-3 text-ink-muted">
                     {t("No assets or investor holdings recorded yet.")} </td>
                 </tr>
               )}
@@ -439,13 +439,13 @@ export default function AdminDashboard() {
           </table>
         </div>
 
-        <div className="mt-6 border-t border-slate-700 pt-4">
+        <div className="mt-6 border-t border-hairline pt-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-brand-gold">
                 {t("Daily USD price rates for")} {rateDate}
               </h3>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-ink-muted">
                 {t("Enter price per unit (XAG: USD/kg, XAU: USD/g, USD: 1, IQD: USD per IQD). Clear a field to remove that day's rate.")} </p>
             </div>
             <Button
@@ -463,7 +463,7 @@ export default function AdminDashboard() {
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {activeAssets.map((asset) => (
               <div key={asset.code}>
-                <label className="mb-1 block text-xs text-slate-400">
+                <label className="mb-1 block text-xs text-ink-muted">
                   {asset.code} {t("· USD per")} {asset.short_unit}
                 </label>
                 <Input
@@ -487,7 +487,7 @@ export default function AdminDashboard() {
         <p className="text-xs font-semibold uppercase tracking-widest text-brand-gold">
           {t("Fund allocation by asset")}
         </p>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-ink-muted">
           {t("Share of total fund value (USD) held in each asset, at the price rates for")} {rateDate}.
         </p>
         <div className="mt-5">
@@ -510,7 +510,7 @@ export default function AdminDashboard() {
       <Card className="mt-10">
         <h3 className="text-lg font-semibold text-brand-gold">{t("Portfolio Management")}</h3>
 
-        <p className="mt-2 text-sm leading-6 text-slate-400">
+        <p className="mt-2 text-sm leading-6 text-ink-muted">
           {t("Manage investor capital, record operations, monitor hedging positions, review profit allocations and control withdrawal requests.")} </p>
 
         <div className="mt-4 flex gap-3">

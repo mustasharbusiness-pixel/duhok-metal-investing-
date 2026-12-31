@@ -26,14 +26,14 @@ export function InvestorShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <main className="min-h-screen bg-brand-navy text-white">
+    <main className="min-h-screen bg-brand-navy text-ink">
       <TickerTape />
 
       <div className="mx-auto max-w-2xl px-5 py-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-brand-gold">{t('DMEX')}</h1>
-            <p className="text-slate-300">{session.fullName}</p>
+            <p className="text-ink-soft">{session.fullName}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -58,7 +58,7 @@ export function InvestorShell({ children }: { children: React.ReactNode }) {
             </button>
             <button
               onClick={logout}
-              className="rounded-lg border border-slate-600 px-4 py-2 text-sm transition hover:border-brand-gold"
+              className="rounded-lg border border-hairline-strong px-4 py-2 text-sm transition hover:border-brand-gold"
             >
               {t('Sign out')}
             </button>

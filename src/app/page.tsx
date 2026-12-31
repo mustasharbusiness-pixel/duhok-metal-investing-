@@ -113,13 +113,13 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-brand-navy px-5 py-10 text-white">
+    <main className="flex min-h-screen items-center justify-center bg-brand-navy px-5 py-10 text-ink">
       <div className="w-full max-w-md rounded-2xl border border-brand-gold-dark/30 bg-brand-surface p-8 shadow-2xl">
         <div className="mb-8 text-center">
           <div className="mb-3 text-3xl font-bold tracking-widest text-brand-gold">
             {t("DMEX")} </div>
           <h1 className="text-2xl font-semibold">{t("Investment Portfolio")}</h1>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-ink-muted">
             {t("Secure account access")} </p>
         </div>
 
@@ -135,7 +135,7 @@ export default function LoginPage() {
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder={t("7504551368 or +9647504551368 / Email")}
               />
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-ink-faint">
                 {t("Iraqi phone formats: 7504551368 or +9647504551368")}
               </p>
             </div>
@@ -201,7 +201,7 @@ export default function LoginPage() {
           </>
         )}
 
-        <p className="mt-8 text-center text-xs text-slate-500">
+        <p className="mt-8 text-center text-xs text-ink-faint">
           {t("DMEX Investment Portfolio - Secure Management System")} </p>
       </div>
     </main>

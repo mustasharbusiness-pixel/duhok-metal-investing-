@@ -354,8 +354,8 @@ function InvestorProfileContent() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold">{investor.full_name || t("Unnamed Investor")}</h2>
-            <p className="mt-2 text-sm text-slate-400">{t("Investor ID:")} {investor.id}</p>
-            <p className="mt-1 text-slate-400">
+            <p className="mt-2 text-sm text-ink-muted">{t("Investor ID:")} {investor.id}</p>
+            <p className="mt-1 text-ink-muted">
               {t("Registered:")} {new Date(investor.created_at).toLocaleDateString()}
             </p>
           </div>
@@ -382,7 +382,7 @@ function InvestorProfileContent() {
               aria-label={t("Statement date")}
               value={statementDate}
               onChange={(e) => e.target.value && setStatementDate(e.target.value)}
-              className="rounded-lg border border-slate-600 bg-brand-navy p-2 text-sm text-white [color-scheme:dark]"
+              className="rounded-lg border border-hairline-strong bg-brand-navy p-2 text-sm text-ink [color-scheme:dark]"
             />
             <Button variant="secondary" onClick={exportStatement}>
               {t("Daily PDF")}
@@ -399,9 +399,9 @@ function InvestorProfileContent() {
           const held = reservedBalance(withdrawals, asset.code, 'capital')
           return (
             <Card key={asset.code}>
-              <p className="text-slate-400">{asset.name}</p>
+              <p className="text-ink-muted">{asset.name}</p>
               <p className="mt-3 text-2xl font-bold text-brand-gold">{balance}</p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-ink-faint">
                 {asset.unit}{held > 0 ? ` · ${show(held, asset.code)} reserved` : ''}
               </p>
               <button
@@ -416,7 +416,7 @@ function InvestorProfileContent() {
                     },
                   }))
                 }}
-                className="mt-4 text-xs text-brand-gold underline underline-offset-4 hover:text-white"
+                className="mt-4 text-xs text-brand-gold underline underline-offset-4 hover:text-ink"
               >
                 {st.open ? t("Hide adjustment") : t("Adjust capital")}
               </button>
@@ -426,7 +426,7 @@ function InvestorProfileContent() {
                     e.preventDefault()
                     void adjustCapitalRef.current?.(asset.code)
                   }}
-                  className="mt-4 space-y-3 pt-4 border-t border-slate-700"
+                  className="mt-4 space-y-3 pt-4 border-t border-hairline"
                 >
                   <div className="flex gap-2">
                     <Select
@@ -473,8 +473,8 @@ function InvestorProfileContent() {
                   <Button type="submit" loading={st.loading} size="sm">
                     {t("Record adjustment")}
                   </Button>
-                  {st.error && <p className="text-xs text-red-400">{st.error}</p>}
-                  {st.message && <p className="text-xs text-green-400">{st.message}</p>}
+                  {st.error && <p className="text-xs text-status-danger">{st.error}</p>}
+                  {st.message && <p className="text-xs text-status-success">{st.message}</p>}
                 </form>
               )}
             </Card>
@@ -489,7 +489,7 @@ function InvestorProfileContent() {
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-sm">
-              <thead className="text-slate-400">
+              <thead className="text-ink-muted">
                 <tr>
                   <th className="p-2">{t("Date")}</th>
                   <th className="p-2">{t("Type")}</th>
@@ -502,16 +502,16 @@ function InvestorProfileContent() {
               </thead>
               <tbody>
                 {entries.slice(0, 30).map((e) => (
-                  <tr key={e.id} className="border-t border-slate-700">
-                    <td className="p-2 text-slate-300">{day(e.created_at)}</td>
+                  <tr key={e.id} className="border-t border-hairline">
+                    <td className="p-2 text-ink-soft">{day(e.created_at)}</td>
                     <td className="p-2 capitalize">{e.entry_type}</td>
                     <td className="p-2">{e.asset_code}</td>
                     <td className="p-2 capitalize">{e.balance_category}</td>
-                    <td className={`p-2 tabular-nums ${e.direction === 'increase' ? 'text-green-400' : 'text-red-400'}`}>
+                    <td className={`p-2 tabular-nums ${e.direction === 'increase' ? 'text-status-success' : 'text-status-danger'}`}>
                       {e.direction === 'increase' ? '+' : '-'}
                       {show(Number(e.amount), e.asset_code)}
                     </td>
-                    <td className="p-2 text-slate-400">{e.description || '-'}</td>
+                    <td className="p-2 text-ink-muted">{e.description || '-'}</td>
                     <td className="p-2">
                       <Button variant="secondary" size="sm" onClick={() => ledgerEntryPdf(e)}>
                         {t("PDF")}
@@ -530,12 +530,12 @@ function InvestorProfileContent() {
         {withdrawals.length === 0 ? (
           <EmptyState>{t("No withdrawal requests.")}</EmptyState>
         ) : (
-          <ul className="mt-4 divide-y divide-slate-700">
+          <ul className="mt-4 divide-y divide-hairline">
             {withdrawals.map((w) => (
               <li key={w.id} className="flex items-center justify-between gap-4 py-3 text-sm">
                 <span>
                   <span className="block capitalize">{w.withdrawal_type} - {w.status}</span>
-                  <span className="text-slate-400">{day(w.created_at)}</span>
+                  <span className="text-ink-muted">{day(w.created_at)}</span>
                 </span>
                 <span className="flex items-center gap-3 tabular-nums">
                   {show(Number(w.amount), w.asset_code)} {w.asset_code}
@@ -551,12 +551,12 @@ function InvestorProfileContent() {
 
       <Card className="mt-8">
         <h2 className="text-xl font-semibold text-brand-gold">{t("AI Investment Assistant (Nemotron 3 Ultra)")}</h2>
-        <p className="mt-2 text-sm text-slate-400">
+        <p className="mt-2 text-sm text-ink-muted">
           {t("Ask about your portfolio, balances, or precious metals investing.")} </p>
 
         <div className="mt-4 max-w-2xl space-y-3">
           {aiMessages.length === 0 ? (
-            <p className="text-slate-500 italic">{t("No messages yet. Ask something above!")}</p>
+            <p className="text-ink-faint italic">{t("No messages yet. Ask something above!")}</p>
           ) : (
             <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
               {aiMessages.map((m, i) => (
@@ -565,7 +565,7 @@ function InvestorProfileContent() {
                     className={`rounded-lg p-3 text-sm max-w-xs ${
                       m.role === 'user'
                         ? 'bg-brand-gold text-brand-navy'
-                        : 'bg-slate-700 text-white'
+                        : 'bg-brand-surface-hover text-ink'
                     }`}
                   >
                     {m.content}
@@ -596,7 +596,7 @@ function InvestorProfileContent() {
           </Button>
         </form>
 
-        {aiLoading && <p className="mt-2 text-xs text-slate-400">{t("Nemotron 3 Ultra is thinking...")}</p>}
+        {aiLoading && <p className="mt-2 text-xs text-ink-muted">{t("Nemotron 3 Ultra is thinking...")}</p>}
       </Card>
     </div>
   )

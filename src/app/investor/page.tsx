@@ -349,15 +349,15 @@ export default function InvestorPage() {
       )}
 
       <section className="border-y border-brand-gold-dark/40 py-6">
-        <h2 className="text-slate-400">{t("Available profit")}</h2>
+        <h2 className="text-ink-muted">{t("Available profit")}</h2>
         <p className="mt-1 text-4xl font-bold tabular-nums text-brand-gold">{usd(profit)} {"USD"}</p>
         {reserved("USD", 'profit') > 0 && (
-          <p className="mt-2 text-sm text-slate-400">{usd(reserved("USD", 'profit'))} {t("USD reserved for withdrawal")}</p>
+          <p className="mt-2 text-sm text-ink-muted">{usd(reserved("USD", 'profit'))} {t("USD reserved for withdrawal")}</p>
         )}
       </section>
 
       <h2 className="mt-8 text-lg font-semibold">{t("Your capital")}</h2>
-      <ul className="divide-y divide-slate-700">
+      <ul className="divide-y divide-hairline">
         {ASSETS.map((a) => {
           const available = availableBalance(entries, withdrawals, a.code, 'capital')
           const held = reserved(a.code, 'capital')
@@ -368,7 +368,7 @@ export default function InvestorPage() {
                 <span className="text-xl font-semibold tabular-nums">
                   {show(available, a.code)} {a.unit}
                 </span>
-                {held > 0 && <span className="block text-sm text-slate-400">{show(held, a.code)} {t("reserved")}</span>}
+                {held > 0 && <span className="block text-sm text-ink-muted">{show(held, a.code)} {t("reserved")}</span>}
               </span>
             </li>
           )
@@ -377,7 +377,7 @@ export default function InvestorPage() {
 
       <Card className="mt-9">
         <h2 className="text-lg font-semibold text-brand-gold">{t("Your allocation")}</h2>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-ink-muted">
           {t("Your capital and profit valued in USD at the admin's most recent daily price rates.")} </p>
         <div className="mt-5">
           <AllocationDonut slices={allocationSlices} centerLabel={t("Total")} />
@@ -387,14 +387,14 @@ export default function InvestorPage() {
       <section className="mt-9">
         <h2 className="text-lg font-semibold">{t("Operation history")}</h2>
         {operations.length ? (
-          <ul className="mt-3 divide-y divide-slate-700">
+          <ul className="mt-3 divide-y divide-hairline">
             {operations.map((op) => (
               <li key={op.id} className="py-3">
                 <div className="flex flex-wrap justify-between gap-2">
                   <span className="font-medium">#{op.operation_number} - {op.title}</span>
-                  <span className="text-sm capitalize text-slate-400">{op.status}</span>
+                  <span className="text-sm capitalize text-ink-muted">{op.status}</span>
                 </div>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-ink-muted">
                   {op.operation_type.replaceAll('_', ' ')}
                   {op.started_at ? ` - Started ${day(op.started_at)}` : ''}
                   {op.net_result_usd != null ? ` - Net ${usd(op.net_result_usd)} USD` : ''}
@@ -403,7 +403,7 @@ export default function InvestorPage() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-ink-muted">
             {t("Operations in which your capital was eligible will appear here.")} </p>
         )}
       </section>
@@ -411,13 +411,13 @@ export default function InvestorPage() {
       {allocations.length > 0 && (
         <section className="mt-9">
           <h2 className="text-lg font-semibold">{t("Profit / loss allocations")}</h2>
-          <ul className="mt-3 divide-y divide-slate-700 text-sm">
+          <ul className="mt-3 divide-y divide-hairline text-sm">
             {allocations.slice(0, 20).map((a) => (
               <li key={a.id} className="flex justify-between gap-3 py-2">
-                <span className="capitalize text-slate-400">
+                <span className="capitalize text-ink-muted">
                   {a.eligible_balance} {a.eligible_asset_code} {t("eligible ·")} {a.status}
                 </span>
-                <span className={`tabular-nums ${a.profit_usd >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                <span className={`tabular-nums ${a.profit_usd >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
                   {a.profit_usd >= 0 ? '+' : ''}{usd(a.profit_usd)} {"USD"} </span>
               </li>
             ))}
@@ -471,20 +471,20 @@ export default function InvestorPage() {
 
         <h3 className="mt-6 font-semibold">{t("Withdrawal requests")}</h3>
         {withdrawals.length ? (
-          <ul className="mt-2 divide-y divide-slate-700">
+          <ul className="mt-2 divide-y divide-hairline">
             {withdrawals.map((w) => (
               <li key={w.id} className="flex justify-between gap-3 py-3 text-sm">
                 <span>
                   <span className="block capitalize">{w.withdrawal_type} - {w.status}</span>
-                  <span className="text-slate-400">{day(w.created_at)}</span>
-                  {w.admin_note && <span className="block text-xs text-slate-500">{w.admin_note}</span>}
-                  {w.payment_reference && <span className="block text-xs text-slate-500">{t("Ref:")} {w.payment_reference}</span>}
+                  <span className="text-ink-muted">{day(w.created_at)}</span>
+                  {w.admin_note && <span className="block text-xs text-ink-faint">{w.admin_note}</span>}
+                  {w.payment_reference && <span className="block text-xs text-ink-faint">{t("Ref:")} {w.payment_reference}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <span className="tabular-nums">{show(Number(w.amount), w.asset_code)} {w.asset_code}</span>
                   <div className="flex gap-2">
                     {(w.status === 'pending' || w.status === 'approved') && (
-                      <button onClick={() => cancelWithdrawal(w.id)} className="text-xs text-amber-300 underline">
+                      <button onClick={() => cancelWithdrawal(w.id)} className="text-xs text-status-warning underline">
                         {t("Cancel")} </button>
                     )}
                     <button onClick={() => withdrawalPdf(w)} className="text-xs text-brand-gold underline">
@@ -495,7 +495,7 @@ export default function InvestorPage() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-slate-400">{t("No withdrawal requests.")}</p>
+          <p className="mt-2 text-sm text-ink-muted">{t("No withdrawal requests.")}</p>
         )}
       </Card>
 
@@ -506,14 +506,14 @@ export default function InvestorPage() {
           aria-label={t("Statement date")}
           value={date}
           onChange={(e) => e.target.value && setDate(e.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-slate-600 bg-brand-surface p-3 text-white [color-scheme:dark]"
+          className="min-w-0 flex-1 rounded-lg border border-hairline-strong bg-brand-surface p-3 text-ink [color-scheme:dark]"
         />
         <Button onClick={saveReport}>{t("Download PDF")}</Button>
       </div>
 
       <Card className="mt-9">
         <h2 className="text-lg font-semibold text-brand-gold">{t("Change password")}</h2>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-ink-muted">
           {t("Works for both phone and email accounts. No email or SMS required.")}
         </p>
         {passwordMessage && (
@@ -556,20 +556,20 @@ export default function InvestorPage() {
 
       <h2 className="mt-8 text-lg font-semibold">{t("History")}</h2>
       {entries.length === 0 ? (
-        <p className="mt-3 text-slate-400">
+        <p className="mt-3 text-ink-muted">
           {t("No transactions yet. Your deposits will appear here once the administrator approves them.")} </p>
       ) : (
-        <ul className="divide-y divide-slate-700">
+        <ul className="divide-y divide-hairline">
           {entries.slice(0, 50).map((e) => (
             <li key={e.id} className="flex justify-between gap-4 py-3">
               <span>
                 <span className="block capitalize">{e.entry_type.replaceAll('_', ' ')}</span>
-                <span className="text-sm text-slate-400">
+                <span className="text-sm text-ink-muted">
                   {day(e.created_at)}{e.description ? ` - ${e.description}` : ''}
                 </span>
               </span>
               <span className="flex flex-col items-end gap-1">
-                <span className={`tabular-nums ${e.direction === 'increase' ? 'text-green-400' : 'text-red-400'}`}>
+                <span className={`tabular-nums ${e.direction === 'increase' ? 'text-status-success' : 'text-status-danger'}`}>
                   {e.direction === 'increase' ? '+' : '-'}
                   {show(Number(e.amount), e.asset_code)} {e.asset_code}
                 </span>

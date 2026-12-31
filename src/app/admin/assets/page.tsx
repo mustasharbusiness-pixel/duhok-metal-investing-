@@ -112,7 +112,7 @@ export default function AdminAssetsPage() {
   return (
     <div className="p-6 md:p-10">
       <h1 className="text-3xl font-bold text-brand-gold">{t("Assets Management")}</h1>
-      <p className="mt-2 text-slate-400">{t("Manage registered assets and units.")}</p>
+      <p className="mt-2 text-ink-muted">{t("Manage registered assets and units.")}</p>
 
       {error && (
         <div className="mt-5">
@@ -173,7 +173,7 @@ export default function AdminAssetsPage() {
         </form>
       </Card>
 
-      <div className="mt-8 overflow-x-auto rounded-xl border border-slate-700">
+      <div className="mt-8 overflow-x-auto rounded-xl border border-hairline">
         {loading ? (
           <SectionLoading label={t('Loading assets...')} />
         ) : (
@@ -192,13 +192,13 @@ export default function AdminAssetsPage() {
             </thead>
             <tbody>
               {assets.map((asset) => (
-                <tr key={asset.code} className="border-t border-slate-700">
+                <tr key={asset.code} className="border-t border-hairline">
                   <td className="p-4 font-semibold">{asset.code}</td>
                   <td className="p-4">{asset.name}</td>
                   <td className="p-4">{asset.unit}</td>
                   <td className="p-4">{asset.short_unit}</td>
                   <td className="p-4">{asset.decimals}</td>
-                  <td className="p-4 text-slate-400">{asset.purpose || '-'}</td>
+                  <td className="p-4 text-ink-muted">{asset.purpose || '-'}</td>
                   <td className="p-4">
                     <ActiveBadge active={asset.is_active} />
                   </td>

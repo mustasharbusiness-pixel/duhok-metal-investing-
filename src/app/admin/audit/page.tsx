@@ -104,7 +104,7 @@ export default function AdminAuditPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-brand-gold">{t("Audit log")}</h1>
-          <p className="mt-2 text-slate-400">{t("Append-only record of financial actions (latest 500).")}</p>
+          <p className="mt-2 text-ink-muted">{t("Append-only record of financial actions (latest 500).")}</p>
         </div>
         <Button variant="secondary" onClick={exportPdf}>
           {t("Export PDF")}
@@ -121,7 +121,7 @@ export default function AdminAuditPage() {
           <ErrorBanner>{error}</ErrorBanner>
         </div>
       )}
-      <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
+      <div className="mt-6 overflow-x-auto rounded-xl border border-hairline">
         {loading ? (
           <SectionLoading label={t('Loading audit logs...')} />
         ) : visible.length === 0 ? (
@@ -133,11 +133,11 @@ export default function AdminAuditPage() {
             </thead>
             <tbody>
               {visible.map((r) => (
-                <tr key={r.id} className="border-t border-slate-700">
-                  <td className="p-3 text-slate-300">{new Date(r.created_at).toLocaleString()}</td>
-                  <td className="p-3 text-slate-300">{r.actor_name || r.actor_email || '-'}</td>
+                <tr key={r.id} className="border-t border-hairline">
+                  <td className="p-3 text-ink-soft">{new Date(r.created_at).toLocaleString()}</td>
+                  <td className="p-3 text-ink-soft">{r.actor_name || r.actor_email || '-'}</td>
                   <td className="p-3">{r.action}</td>
-                  <td className="p-3 text-slate-400">{r.summary || '-'}</td>
+                  <td className="p-3 text-ink-muted">{r.summary || '-'}</td>
                   <td className="p-3">
                     <Button variant="secondary" size="sm" onClick={() => entryPdf(r)}>
                       {t("PDF")}

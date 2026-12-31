@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cairo, Geist, Geist_Mono } from "next/font/google";
 import { LanguageProvider, LanguageSwitcher } from "@/lib/i18n";
+import { ThemeProvider, ThemeSwitcher } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -25,6 +26,8 @@ export const metadata: Metadata = {
 };
 
 const directionScript = `try{var l=localStorage.getItem('dmex.language');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}`;
+// Applied before paint so a light-theme choice doesn't flash dark-then-light on load.
+const themeScript = `try{var th=localStorage.getItem('dmex.theme');if(th==='light'){document.documentElement.dataset.theme='light';}}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -35,12 +38,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: directionScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full flex flex-col">
-        <LanguageProvider>
-          {children}
-          <LanguageSwitcher />
-        </LanguageProvider>
+        <ThemeProvider>
+          <LanguageProvider>
+            {children}
+            <LanguageSwitcher />
+            <ThemeSwitcher />
+          </LanguageProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

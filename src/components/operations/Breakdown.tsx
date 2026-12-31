@@ -42,47 +42,47 @@ export function Breakdown({
       <p className="font-semibold text-brand-gold">{t("Live P&L calculation preview")}</p>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <span className="text-slate-400">{t("Total operation")} {short ? 'sale' : 'purchase'} {t("(entry)")}</span>
+          <span className="text-ink-muted">{t("Total operation")} {short ? 'sale' : 'purchase'} {t("(entry)")}</span>
           <p className="tabular-nums">{entryQty.toLocaleString('en-US')} x {usd(localEntry)} = {usd(r2(entryQty * localEntry))} {"USD"}</p>
         </div>
         <div>
-          <span className="text-slate-400">{t("This closing")} {short ? 'sale' : 'purchase'} {t("value")}</span>
+          <span className="text-ink-muted">{t("This closing")} {short ? 'sale' : 'purchase'} {t("value")}</span>
           <p className="tabular-nums">{closedQty.toLocaleString('en-US')} x {usd(localEntry)} = {usd(r2(closedQty * localEntry))} {"USD"}</p>
         </div>
         <div>
-          <span className="text-slate-400">{t("This closing local")} {short ? t("buy / settlement") : t("sale / proceeds")}</span>
+          <span className="text-ink-muted">{t("This closing local")} {short ? t("buy / settlement") : t("sale / proceeds")}</span>
           <p className="tabular-nums">{closedQty.toLocaleString('en-US')} x {usd(localClose)} = {usd(r2(closedQty * localClose))} {"USD"}</p>
         </div>
         <div>
-          <span className="text-slate-400">{t("Local physical result")}</span>
-          <p className={`font-semibold tabular-nums ${calc.physical >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className="text-ink-muted">{t("Local physical result")}</span>
+          <p className={`font-semibold tabular-nums ${calc.physical >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
             {usd(calc.physical)} {"USD"} </p>
         </div>
         <div>
-          <span className="text-slate-400">{t("Broker price difference (")}{short ? t("close - entry, long hedge") : t("entry - close, short hedge")})</span>
+          <span className="text-ink-muted">{t("Broker price difference (")}{short ? t("close - entry, long hedge") : t("entry - close, short hedge")})</span>
           <p className="tabular-nums">{diff.toFixed(4)} {calc.brokerPriceUnit} {t("x")} {lots} {t("lots x")} {calc.unitsPerLot} {calc.hedgeUnit}{t("/lot")} ({calc.hedgeUnits.toLocaleString('en-US')} {calc.hedgeUnit} ≈ {r2(calc.ounces)} {t("oz")})</p>
         </div>
         <div>
-          <span className="text-slate-400">{t("Broker hedge result")}</span>
-          <p className={`font-semibold tabular-nums ${calc.hedge >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className="text-ink-muted">{t("Broker hedge result")}</span>
+          <p className={`font-semibold tabular-nums ${calc.hedge >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
             {usd(calc.hedge)} {"USD"} </p>
         </div>
         <div>
-          <span className="text-slate-400">{t("Gross before commissions")}</span>
+          <span className="text-ink-muted">{t("Gross before commissions")}</span>
           <p className="text-sm font-semibold tabular-nums">{usd(calc.before)} {"USD"}</p>
         </div>
         <div>
-          <span className="text-slate-400">{t("Net after commissions (")}{usd(calc.commissions)} {t("USD) &")} {finalClosing ? t("extra expenses") : t("no extra expenses yet")}</span>
-          <p className={`text-sm font-semibold tabular-nums ${netThis >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          <span className="text-ink-muted">{t("Net after commissions (")}{usd(calc.commissions)} {t("USD) &")} {finalClosing ? t("extra expenses") : t("no extra expenses yet")}</span>
+          <p className={`text-sm font-semibold tabular-nums ${netThis >= 0 ? 'text-status-success' : 'text-status-danger'}`}>
             {usd(netThis)} {"USD"} </p>
         </div>
       </div>
       {snapshots.length > 0 && (
         <div className="overflow-x-auto pt-1">
-          <p className="mb-1 text-slate-400">{t("Investor profit shares for this closing (posted automatically when recorded)")}</p>
+          <p className="mb-1 text-ink-muted">{t("Investor profit shares for this closing (posted automatically when recorded)")}</p>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-700 text-slate-400">
+              <tr className="border-b border-hairline text-ink-muted">
                 <th className="p-1">{t("Investor")}</th>
                 <th className="p-1">{t("Share %")}</th>
                 <th className="p-1 text-right">{t("Profit / loss USD")}</th>
@@ -90,10 +90,10 @@ export function Breakdown({
             </thead>
             <tbody>
               {investorShareRows(snapshots, netThis, netThis).map((r, i) => (
-                <tr key={i} className="border-b border-slate-800">
+                <tr key={i} className="border-b border-hairline-soft">
                   <td className="p-1">{r[0]}</td>
                   <td className="p-1">{r[4]}</td>
-                  <td className={`p-1 text-right tabular-nums ${Number(r[5]) >= 0 ? 'text-green-400' : 'text-red-400'}`}>{r[5]}</td>
+                  <td className={`p-1 text-right tabular-nums ${Number(r[5]) >= 0 ? 'text-status-success' : 'text-status-danger'}`}>{r[5]}</td>
                 </tr>
               ))}
             </tbody>

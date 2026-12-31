@@ -160,7 +160,7 @@ export default function AdminDepositsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-brand-gold">{t("Deposit Requests")}</h1>
-          <p className="mt-2 text-slate-400">{t("Review and approve investor deposit requests.")}</p>
+          <p className="mt-2 text-ink-muted">{t("Review and approve investor deposit requests.")}</p>
         </div>
         <Button variant="secondary" onClick={exportPdf}>
           {t("Export PDF")}
@@ -184,7 +184,7 @@ export default function AdminDepositsPage() {
             key={s}
             onClick={() => setFilter(s)}
             className={`rounded-lg border px-4 py-2 text-sm capitalize transition ${
-              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-slate-600 text-slate-300 hover:border-brand-gold-dark/60'
+              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-hairline-strong text-ink-soft hover:border-brand-gold-dark/60'
             }`}
           >
             {t(s)}
@@ -192,7 +192,7 @@ export default function AdminDepositsPage() {
         ))}
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
+      <div className="mt-6 overflow-x-auto rounded-xl border border-hairline">
         {loading ? (
           <SectionLoading label={t('Loading deposit requests...')} />
         ) : visible.length === 0 ? (
@@ -212,12 +212,12 @@ export default function AdminDepositsPage() {
             </thead>
             <tbody>
               {visible.map((d) => (
-                <tr key={d.id} className="border-t border-slate-700">
-                  <td className="p-4 text-slate-300">{new Date(d.created_at).toLocaleDateString()}</td>
+                <tr key={d.id} className="border-t border-hairline">
+                  <td className="p-4 text-ink-soft">{new Date(d.created_at).toLocaleDateString()}</td>
                   <td className="p-4">{d.profiles?.[0]?.full_name || d.investor_id}</td>
                   <td className="p-4">{d.asset_code}</td>
                   <td className="p-4 tabular-nums">{Number(d.amount).toLocaleString()}</td>
-                  <td className="p-4 text-slate-300">{d.reference}</td>
+                  <td className="p-4 text-ink-soft">{d.reference}</td>
                   <td className="p-4"><StatusBadge status={d.status} /></td>
                   <td className="p-4">
                     {d.status === 'pending' && (
@@ -244,7 +244,7 @@ export default function AdminDepositsPage() {
                         </Button>
                       </div>
                     )}
-                    {d.status !== 'pending' && <span className="text-slate-400">{d.processed_at ? new Date(d.processed_at).toLocaleDateString() : '-'}</span>}
+                    {d.status !== 'pending' && <span className="text-ink-muted">{d.processed_at ? new Date(d.processed_at).toLocaleDateString() : '-'}</span>}
                     <Button variant="secondary" size="sm" className="mt-2" onClick={() => depositPdf(d)}>
                       {t("PDF")}
                     </Button>
@@ -255,7 +255,7 @@ export default function AdminDepositsPage() {
           </table>
         )}
       </div>
-      <p className="mt-4 text-xs text-slate-500">
+      <p className="mt-4 text-xs text-ink-faint">
         {t("Approving a deposit credits the investor's capital ledger for the requested asset and amount.")} </p>
     </div>
   )

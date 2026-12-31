@@ -157,7 +157,7 @@ export default function AdminWithdrawalsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-brand-gold">{t("Withdrawal Requests")}</h1>
-          <p className="mt-2 text-slate-400">
+          <p className="mt-2 text-ink-muted">
             {pendingCount} {t("pending review ·")} {approvedCount} {t("approved awaiting payment")} </p>
         </div>
         <Button variant="secondary" onClick={exportPdf}>
@@ -182,7 +182,7 @@ export default function AdminWithdrawalsPage() {
             key={s}
             onClick={() => setFilter(s)}
             className={`rounded-lg border px-4 py-2 text-sm capitalize transition ${
-              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-slate-600 text-slate-300 hover:border-brand-gold-dark/60'
+              filter === s ? 'border-brand-gold bg-brand-gold text-brand-navy' : 'border-hairline-strong text-ink-soft hover:border-brand-gold-dark/60'
             }`}
           >
             {t(s)}
@@ -190,7 +190,7 @@ export default function AdminWithdrawalsPage() {
         ))}
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
+      <div className="mt-6 overflow-x-auto rounded-xl border border-hairline">
         {loading ? (
           <SectionLoading label={t('Loading withdrawal requests...')} />
         ) : visible.length === 0 ? (
@@ -211,16 +211,16 @@ export default function AdminWithdrawalsPage() {
             </thead>
             <tbody>
               {visible.map((w) => (
-                <tr key={w.id} className="border-t border-slate-700">
-                  <td className="p-4 text-slate-300">{day(w.created_at)}</td>
+                <tr key={w.id} className="border-t border-hairline">
+                  <td className="p-4 text-ink-soft">{day(w.created_at)}</td>
                   <td className="p-4">{w.investor_name || w.investor_email || w.investor_id}</td>
                   <td className="p-4 capitalize">{w.withdrawal_type}</td>
                   <td className="p-4 tabular-nums">
                     {show(Number(w.amount), w.asset_code)} {w.asset_code}
                   </td>
                   <td className="p-4"><StatusBadge status={w.status} /></td>
-                  <td className="p-4 text-slate-400">{w.note || w.admin_note || '-'}</td>
-                  <td className="p-4 text-slate-400">{w.payment_reference || '-'}</td>
+                  <td className="p-4 text-ink-muted">{w.note || w.admin_note || '-'}</td>
+                  <td className="p-4 text-ink-muted">{w.payment_reference || '-'}</td>
                   <td className="p-4">
                     <div className="flex flex-wrap gap-2">
                       {w.status === 'pending' && (
@@ -232,14 +232,14 @@ export default function AdminWithdrawalsPage() {
                       )}
                       {w.status === 'approved' && (
                         <>
-                          <Button size="sm" className="bg-status-success text-white hover:bg-emerald-500" onClick={() => openAction(w, 'pay')}>
+                          <Button size="sm" className="bg-status-success text-ink hover:bg-emerald-500" onClick={() => openAction(w, 'pay')}>
                             {t("Confirm payment")}
                           </Button>
                           <Button variant="ghost" size="sm" onClick={() => openAction(w, 'cancel')}>{t("Cancel")}</Button>
                         </>
                       )}
                       {['paid', 'rejected', 'cancelled'].includes(w.status) && (
-                        <span className="text-xs text-slate-500">{t("Final")}</span>
+                        <span className="text-xs text-ink-faint">{t("Final")}</span>
                       )}
                       <Button variant="secondary" size="sm" onClick={() => withdrawalPdf(w)}>
                         {t("PDF")}
@@ -252,7 +252,7 @@ export default function AdminWithdrawalsPage() {
           </table>
         )}
       </div>
-      <p className="mt-4 text-xs text-slate-500">
+      <p className="mt-4 text-xs text-ink-faint">
         {t("Requested amounts are reserved while pending or approved. The investor ledger is debited exactly once when payment is confirmed with a payment reference.")} </p>
 
       {action && (
@@ -261,24 +261,24 @@ export default function AdminWithdrawalsPage() {
             <h2 className="text-xl font-semibold text-brand-gold">
               {action.decision === 'pay' ? t("Confirm withdrawal payment") : t(`${action.decision} withdrawal request`)}
             </h2>
-            <p className="mt-2 text-sm text-slate-300">
+            <p className="mt-2 text-sm text-ink-soft">
               {action.row.investor_name || action.row.investor_email || action.row.investor_id} &middot;{' '}
               {show(Number(action.row.amount), action.row.asset_code)} {action.row.asset_code} ({action.row.withdrawal_type})
             </p>
 
             <div className="mt-5 grid gap-4">
-              <label className="block text-sm text-slate-300">
+              <label className="block text-sm text-ink-soft">
                 {t("Admin note (optional)")}
                 <Textarea className="mt-2" rows={2} value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
               </label>
 
               {action.decision === 'pay' && (
                 <>
-                  <label className="block text-sm text-slate-300">
+                  <label className="block text-sm text-ink-soft">
                     {t("Payment reference / transfer ID (required)")}
                     <Input className="mt-2" value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
                   </label>
-                  <label className="flex items-start gap-3 text-sm text-slate-300">
+                  <label className="flex items-start gap-3 text-sm text-ink-soft">
                     <input
                       type="checkbox"
                       className="mt-1"

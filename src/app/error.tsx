@@ -19,12 +19,12 @@ export default function AppError({
   }, [error])
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-brand-navy p-6 text-white">
+    <main className="flex min-h-screen items-center justify-center bg-brand-navy p-6 text-ink">
       <div className="w-full max-w-md rounded-xl border border-brand-gold-dark/30 bg-brand-surface p-8 text-center">
         <h1 className="text-2xl font-bold text-brand-gold">{t("Something went wrong.")}</h1>
-        <p className="mt-3 text-sm text-slate-400">{t("Unknown error.")}</p>
+        <p className="mt-3 text-sm text-ink-muted">{t("Unknown error.")}</p>
         {error.digest && (
-          <p className="mt-2 font-mono text-xs text-slate-500">{error.digest}</p>
+          <p className="mt-2 font-mono text-xs text-ink-faint">{error.digest}</p>
         )}
         <Button type="button" onClick={reset} className="mt-6">
           {t("Refresh Data")}

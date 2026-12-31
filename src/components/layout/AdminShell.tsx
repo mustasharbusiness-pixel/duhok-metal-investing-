@@ -39,11 +39,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-brand-navy text-white lg:flex">
+    <div className="min-h-screen bg-brand-navy text-ink lg:flex">
       <aside className="flex flex-col border-b border-brand-gold-dark/30 px-4 py-5 lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
         <div className="px-1">
           <p className="text-xl font-bold tracking-widest text-brand-gold">{t('DMEX')}</p>
-          <p className="mt-1 text-xs text-slate-400">{t('Investment Portfolio Management')}</p>
+          <p className="mt-1 text-xs text-ink-muted">{t('Investment Portfolio Management')}</p>
         </div>
 
         <nav className="mt-6 flex flex-1 flex-col gap-1 overflow-x-auto lg:overflow-visible">
@@ -57,7 +57,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   className={`whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition ${
                     active
                       ? 'bg-brand-surface-hover font-semibold text-brand-gold'
-                      : 'text-slate-300 hover:bg-brand-surface hover:text-brand-gold'
+                      : 'text-ink-soft hover:bg-brand-surface hover:text-brand-gold'
                   }`}
                   aria-current={active ? 'page' : undefined}
                 >
@@ -68,13 +68,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        <div className="mt-6 hidden flex-col gap-2 border-t border-slate-700 pt-4 lg:flex">
-          <p className="truncate text-xs text-slate-400" title={session.email}>
+        <div className="mt-6 hidden flex-col gap-2 border-t border-hairline pt-4 lg:flex">
+          <p className="truncate text-xs text-ink-muted" title={session.email}>
             {session.email}
           </p>
           <button
             onClick={logout}
-            className="rounded-lg border border-slate-600 px-3 py-2 text-xs transition hover:border-brand-gold"
+            className="rounded-lg border border-hairline-strong px-3 py-2 text-xs transition hover:border-brand-gold"
           >
             {t('Sign Out')}
           </button>
@@ -83,10 +83,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end gap-3 border-b border-brand-gold-dark/30 px-6 py-3 lg:hidden">
-          <span className="truncate text-sm text-slate-300">{session.email}</span>
+          <span className="truncate text-sm text-ink-soft">{session.email}</span>
           <button
             onClick={logout}
-            className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs transition hover:border-brand-gold"
+            className="rounded-lg border border-hairline-strong px-3 py-1.5 text-xs transition hover:border-brand-gold"
           >
             {t('Sign Out')}
           </button>

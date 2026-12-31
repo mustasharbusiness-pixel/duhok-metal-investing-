@@ -67,7 +67,7 @@ export function AllocationDonut({
           ))}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <p className="text-[10px] uppercase tracking-wide text-slate-400">{centerLabel ?? 'Total'}</p>
+          <p className="text-[10px] uppercase tracking-wide text-ink-muted">{centerLabel ?? 'Total'}</p>
           <p className="text-lg font-bold tabular-nums text-brand-gold">${usd(total)}</p>
         </div>
       </div>
@@ -83,15 +83,15 @@ export function AllocationDonut({
                   className="h-2.5 w-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: s.color }}
                 />
-                <span className="truncate text-slate-300">{s.label}</span>
+                <span className="truncate text-ink-soft">{s.label}</span>
               </span>
-              <span className="shrink-0 tabular-nums text-slate-400">
+              <span className="shrink-0 tabular-nums text-ink-muted">
                 {pct.toFixed(1)}% · ${usd(s.value)}
               </span>
             </li>
           )
         })}
-        {!arcs.length && <li className="text-slate-500">No value to allocate yet.</li>}
+        {!arcs.length && <li className="text-ink-faint">No value to allocate yet.</li>}
       </ul>
     </div>
   )
