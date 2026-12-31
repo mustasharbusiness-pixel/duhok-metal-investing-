@@ -1320,6 +1320,8 @@ CREATE OR REPLACE FUNCTION public.record_fund_payment(p_asset_code text, p_amoun
 AS $function$
 declare
   v_id uuid;
+  v_direction text;
+  v_current_balance numeric;
 begin
   if not public.is_admin() then
     raise exception 'Only an active administrator can record fund movements.';
@@ -1337,13 +1339,29 @@ begin
     raise exception 'Asset % is not active.', p_asset_code;
   end if;
 
+  v_direction := case when p_movement_type in ('custody_release', 'settlement_out') then 'decrease' else 'increase' end;
+
+  if v_direction = 'decrease' then
+    -- Serialize concurrent fund-ledger writes for this asset so the balance check below is race-free.
+    perform 1 from public.assets where code = p_asset_code for update;
+
+    select coalesce(sum(case when direction = 'increase' then amount else -amount end), 0)
+      into v_current_balance
+      from public.fund_asset_ledger
+      where asset_code = p_asset_code;
+
+    if v_current_balance - p_amount < 0 then
+      raise exception 'Insufficient % custody balance to record this movement (balance: %, requested: %).',
+        p_asset_code, v_current_balance, p_amount;
+    end if;
+  end if;
+
   insert into public.fund_asset_ledger (
     asset_code, amount, direction, movement_type, description, reference,
     operation_id, created_by, created_at
   )
   values (
-    p_asset_code, p_amount,
-    case when p_movement_type in ('custody_release', 'settlement_out') then 'decrease' else 'increase' end,
+    p_asset_code, p_amount, v_direction,
     p_movement_type, p_description, p_reference_number, p_operation_id, auth.uid(), now()
   )
   returning id into v_id;
@@ -2544,3 +2562,4 @@ create policy withdrawals_select on public.withdrawal_requests for SELECT using 
 -- Lock down trigger-only functions: they must not be directly callable via PostgREST RPC
 revoke execute on function public.handle_new_auth_user() from public, anon, authenticated;
 revoke execute on function public.guard_profile_privileged_fields() from public, anon, authenticated;
+revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
