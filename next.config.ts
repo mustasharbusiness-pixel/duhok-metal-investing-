@@ -48,8 +48,14 @@ const productionOnlyHeaders = isProd
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Cache Components (PPR/dynamicIO) requires every client hook (useRouter,
+  // usePathname, etc.) used by a prerendered page to sit inside a Suspense
+  // boundary or be declared dynamic. This whole app is an authenticated
+  // dashboard where every admin/investor page is inherently per-request
+  // (auth, role, live balances), so static prerendering buys nothing here
+  // and the strict check only breaks builds on shared layout components
+  // like AdminShell/InvestorShell that read the route and session. Disabled
+  // rather than wrapping dozens of pages in Suspense for no practical gain.
   turbopack: {
     ...(useParentRoot ? { root: parentRoot } : {}),
     rules: {
