@@ -1516,6 +1516,12 @@ begin
 
   -- Bank hedging tranches use buy/sell profit + global swap, not kg/local prices.
   if v_op.operation_type = 'bank_hedging' then
+    -- Entry size (broker lots) must be saved before any tranche can be closed against it,
+    -- the same rule Premium/Discount already enforces for trade_legs. Without this, a bank
+    -- hedging operation had no ceiling on cumulative closed lots at all.
+    if v_op.bank_hedging_details is null or not (v_op.bank_hedging_details ? 'brokerLots') then
+      raise exception 'Save the bank hedging entry details (broker lots) before recording a closing.';
+    end if;
     v_lot_basis := coalesce(
       nullif(btrim(p_legs ->> 'lotBasis'), ''),
       nullif(btrim(v_op.bank_hedging_details ->> 'lotBasis'), ''),
@@ -1548,16 +1554,13 @@ begin
         v_op.asset_code, v_lot_basis, v_lot_step, v_lot_step;
     end if;
     v_equivalent_kg := public.hedge_equivalent_kg(v_op.asset_code, v_lot_basis, v_lots);
-    if v_op.bank_hedging_details ? 'brokerLots' then
-      select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
-        from public.operation_partial_closings where operation_id = v_op.id;
-      if v_closed_lots + v_lots > (v_op.bank_hedging_details ->> 'brokerLots')::numeric + 1e-8 then
-        raise exception 'Cumulative closed broker lots exceed bank hedging lots.';
-      end if;
+    select coalesce(sum((details ->> 'closedBrokerLots')::numeric), 0) into v_closed_lots
+      from public.operation_partial_closings where operation_id = v_op.id;
+    if v_closed_lots + v_lots > (v_op.bank_hedging_details ->> 'brokerLots')::numeric + 1e-8 then
+      raise exception 'Cumulative closed broker lots exceed bank hedging lots.';
     end if;
     v_net_after := round(v_buy_sell + v_swap - v_commissions, 2);
-    v_final_close := v_op.bank_hedging_details ? 'brokerLots'
-      and abs(v_closed_lots + v_lots - (v_op.bank_hedging_details ->> 'brokerLots')::numeric) < 1e-8;
+    v_final_close := abs(v_closed_lots + v_lots - (v_op.bank_hedging_details ->> 'brokerLots')::numeric) < 1e-8;
     v_expenses_deducted := case when v_final_close then v_op.total_expenses_usd else 0 end;
     v_shares := public.post_operation_closing_allocations(
       v_op.id, v_tranche, round(v_net_after - v_expenses_deducted, 2), null
